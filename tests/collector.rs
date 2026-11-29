@@ -968,3 +968,64 @@ fn claude_automatic_names_follow_source_policy() {
     });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "claude-opus-6-1");
 }
+
+#[test]
+fn codex_collects_and_caches_zstd_compressed_jsonl_rollouts() {
+    let plain_dir = tempfile::tempdir().unwrap();
+    let plain_root = plain_dir.path().join("codex");
+    fs::create_dir(&plain_root).unwrap();
+    let records = [
+        codex(100, 40, 20, 5, T),
+        codex(150, 60, 35, 10, "2026-01-01T01:00:00Z"),
+    ];
+    let plain_file = plain_root.join("rollout.jsonl");
+    write(&plain_file, &records);
+    let plain_bytes = fs::read(&plain_file).unwrap();
+    let plain_snapshot = collect(&config(&plain_root), None).unwrap();
+
+    let zst_dir = tempfile::tempdir().unwrap();
+    let zst_root = zst_dir.path().join("codex");
+    fs::create_dir(&zst_root).unwrap();
+    let compressed = zstd::bulk::compress(&plain_bytes, 3).unwrap();
+    fs::write(zst_root.join("rollout.jsonl.zst"), &compressed).unwrap();
+
+    let cache = zst_dir.path().join("cache.json");
+    let cfg = config(&zst_root);
+    let first = collect(&cfg, Some(&cache)).unwrap();
+    assert_eq!(first.sources[0].files, 1);
+    assert_eq!(first.sources[0].cache_hits, 0);
+    assert_eq!(first.sources[0].bytes_read, compressed.len() as u64);
+    assert_eq!(first.totals, plain_snapshot.totals);
+    assert_eq!(
+        serde_json::to_value(&first.rows).unwrap(),
+        serde_json::to_value(&plain_snapshot.rows).unwrap()
+    );
+
+    let second = collect(&cfg, Some(&cache)).unwrap();
+    assert_eq!(second.sources[0].files, 1);
+    assert_eq!(second.sources[0].cache_hits, 1);
+    assert_eq!(second.totals, plain_snapshot.totals);
+}
+
+#[test]
+fn codex_corrupt_zstd_rollout_fails_closed() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("codex");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("broken.jsonl.zst"), b"not a valid zstd stream").unwrap();
+    let err = collector::collect_detailed(&config(&root), None).unwrap_err();
+    assert_eq!(err.source_id.as_deref(), Some("primary"));
+    assert!(matches!(err.error.0, "invalid_zstd_stream" | "read_failed"));
+}
+
+#[test]
+fn non_codex_adapter_ignores_jsonl_zst_files() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("claude");
+    fs::create_dir(&root).unwrap();
+    fs::write(root.join("ignored.jsonl.zst"), b"not parsed by claude").unwrap();
+    let mut cfg = config(&root);
+    cfg.sources[0].adapter = "claude-jsonl".into();
+    let snap = collect(&cfg, None).unwrap();
+    assert_eq!(snap.sources[0].files, 0);
+}

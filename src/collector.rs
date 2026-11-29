@@ -6,6 +6,7 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
+    ffi::OsStr,
     fs::{self, File},
     io::{BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
@@ -49,6 +50,21 @@ struct Cache {
     version: String,
     fingerprint: String,
     files: BTreeMap<String, Cached>,
+}
+
+fn is_jsonl_zst(path: &Path) -> bool {
+    path.extension() == Some(OsStr::new("zst"))
+        && path
+            .file_stem()
+            .and_then(|stem| Path::new(stem).extension())
+            == Some(OsStr::new("jsonl"))
+}
+
+fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
+    if path.extension() == Some(OsStr::new("jsonl")) {
+        return true;
+    }
+    matches!(adapter, "codex-jsonl" | "openclaw-codex-jsonl") && is_jsonl_zst(path)
 }
 
 fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(usize, PathBuf)>> {
@@ -224,8 +240,8 @@ fn collect_inner(
                 if !config.sources[*i].adapter.ends_with("-sqlite")
                     && target.starts_with(root)
                     && target.is_file()
-                    && target.extension().is_some_and(|e| e == "jsonl")
-                    && entry.path().extension().is_some_and(|e| e == "jsonl")
+                    && is_supported_log_file(&config.sources[*i].adapter, &target)
+                    && is_supported_log_file(&config.sources[*i].adapter, entry.path())
                 {
                     statuses[*i].coverage.deduplicated_symlink_files += 1;
                     continue;
@@ -240,7 +256,7 @@ fn collect_inner(
                         .extension()
                         .is_some_and(|e| e == "db" || e == "sqlite")
             } else {
-                entry.path().extension().is_some_and(|e| e == "jsonl")
+                is_supported_log_file(&config.sources[*i].adapter, entry.path())
             };
             if !entry.file_type().is_file() || !selected {
                 continue;
@@ -311,18 +327,21 @@ fn collect_inner(
         } else {
             cache_dirty = true;
             let f = File::open(&path).map_err(|_| Error("source_unreadable"))?;
+            let parser_adapter = if config.sources[i].adapter == "openclaw-codex-jsonl" {
+                "codex-jsonl"
+            } else {
+                &config.sources[i].adapter
+            };
             // Limit to size observed at scan start. A concurrent append is left
             // for the next scan; mutation during reading is retried as a failure.
-            let result = parser::parse_with_policy(
-                BufReader::new(f.take(before.len)),
-                if config.sources[i].adapter == "openclaw-codex-jsonl" {
-                    "codex-jsonl"
-                } else {
-                    &config.sources[i].adapter
-                },
-                &resolver,
-                &key,
-            )?;
+            let limited = f.take(before.len);
+            let result = if is_jsonl_zst(&path) {
+                let decoder = zstd::stream::read::Decoder::new(limited)
+                    .map_err(|_| Error("invalid_zstd_stream"))?;
+                parser::parse_with_policy(BufReader::new(decoder), parser_adapter, &resolver, &key)?
+            } else {
+                parser::parse_with_policy(BufReader::new(limited), parser_adapter, &resolver, &key)?
+            };
             status.bytes_read += before.len;
             result
         };
