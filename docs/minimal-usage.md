@@ -66,7 +66,7 @@ complete=true 表示本轮来源读取/解析成功。coverage_complete=false �
 
 ## 限制
 
-仅 macOS arm64 已原生验证；其他平台不作生产承诺。变化文件整文件重读；未变文件免重读，未变缓存不重写。删除源日志会降低下一次成功快照的总量。缓存与快照各自原子替换，不是跨文件事务或永久账本。
+已在 macOS arm64/x86_64、Linux aarch64 与 Windows x86_64 GNU 原生验证；Linux x86_64 等其他平台尚未实机验证。`codex-jsonl` 与 `openclaw-codex-jsonl` 支持流式读取 `.jsonl.zst` 压缩 rollout；初始化配置时可先运行只读命令 `agent-usage discover` 查看本机候选路径。变化文件整文件重读；未变文件免重读，未变缓存不重写。删除源日志会降低下一次成功快照的总量。缓存与快照各自原子替换，不是跨文件事务或永久账本。
 
 
 ## 并发与配置变更

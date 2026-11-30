@@ -1,13 +1,13 @@
 # P2a 配置与快照 v1
 
-权威可执行结构在 `src/protocol.rs`，解析器版本为 `p2b-4`。配置使用 JSON，拒绝未知键。CLI：
+权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-13`。配置使用 JSON，拒绝未知键。CLI：
 
 ```sh
 cargo build --locked
 agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE
 ```
 
-`--cache` 可省略。配置/缓存目录由调用者建立。程序不会扫描默认 HOME，不展开 `~` 或环境变量。配置和缓存路径可相对当前目录；`--cache cache.json` 将使用当前目录。source.paths 必须是绝对目录路径。只递归读取其中 `.jsonl` 文件；不自动纳入归档或相邻目录。普通非 JSONL 文件不读取；目录内 symlink 拒绝，根目录别名 canonicalize 后检查重叠。
+`--cache` 可省略。配置/缓存目录由调用者建立。程序不会扫描默认 HOME，不展开 `~` 或环境变量。配置和缓存路径可相对当前目录；`--cache cache.json` 将使用当前目录。source.paths 必须是绝对目录路径。JSONL 来源默认递归读取 `.jsonl` 文件（`codex-jsonl` 与 `openclaw-codex-jsonl` 同时支持流式解压 `.jsonl.zst`）；不自动纳入归档或相邻目录。辅助排查本机标准目录可使用只读命令 `agent-usage discover`。普通非 JSONL 文件不读取；目录内 symlink 拒绝，根目录别名 canonicalize 后检查重叠。
 
 ## 配置
 
@@ -23,7 +23,7 @@ agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 当前只支持 `codex-jsonl` / `claude-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出；默认未列入映射的原始模型名归入 unknown，保留 token 并标记 coverage。可按来源显式启用自动名称规则，细节及隐私风险见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出；默认未列入映射的原始模型名归入 unknown，保留 token 并标记 coverage。可按来源显式启用自动名称规则，细节及隐私风险见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
 
 指纹是结构化配置的 SHA-256，包含来源路径、顺序和 model_aliases；只导出摘要，不导出路径。来源/映射变化使缓存失效。
 
