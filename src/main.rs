@@ -15,7 +15,28 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
         }
         return Ok(json!({"schema_version":1,"kind":"help","commands":[
             "collect --config PRIVATE_CONFIG [--cache PRIVATE_CACHE] [--output PRIVATE_SNAPSHOT] [--summary]",
-            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Source directories or supported database files must be explicit absolute paths.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
+            "discover [--home PRIVATE_HOME]",
+            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Source directories or supported database files must be explicit absolute paths.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
+    }
+    if command == "discover" {
+        let mut explicit_home = None;
+        while let Some(flag) = args.next() {
+            if flag.to_str() != Some("--home") {
+                return Err(Error("invalid_argument"));
+            }
+            if explicit_home.is_some() {
+                return Err(Error("duplicate_argument"));
+            }
+            explicit_home = Some(PathBuf::from(
+                args.next().ok_or(Error("missing_argument_value"))?,
+            ));
+        }
+        let (home, include_env) = match explicit_home {
+            Some(path) => (path, false),
+            None => (agent_usage::discover::resolve_default_home()?, true),
+        };
+        return serde_json::to_value(agent_usage::discover::discover_in_home(&home, include_env)?)
+            .map_err(|_| Error("serialization_failed"));
     }
     if command == "config-id" {
         if args.next().as_deref() != Some(std::ffi::OsStr::new("--config")) {

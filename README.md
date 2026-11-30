@@ -14,7 +14,7 @@ Requires Rust/Cargo 1.91 or newer; development checks use Rust 1.91.1.
 cargo build --release --locked
 ```
 
-Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Source directories must be explicit absolute paths; no default HOME discovery is performed.
+Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Source directories must be explicit absolute paths during `collect`; no default HOME discovery runs during collection. To inspect known standard local locations during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
 
 ```sh
 ./target/release/agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE --output PRIVATE_SNAPSHOT --summary
