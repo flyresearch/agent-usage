@@ -166,6 +166,7 @@ fn collect_host_inner(
         hosts: vec![host.clone()],
         timeout_seconds: 1,
         stale_after_seconds: 1,
+        max_concurrency: None,
     }
     .validate()?;
     let mut child = command(host)

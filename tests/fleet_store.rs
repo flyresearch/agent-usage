@@ -29,6 +29,7 @@ fn config(ids: &[&str]) -> FleetConfig {
         hosts: ids.iter().map(|id| host(id)).collect(),
         timeout_seconds: 30,
         stale_after_seconds: 60,
+        max_concurrency: None,
     }
 }
 fn snapshot(id: &str, n: u64) -> Snapshot {

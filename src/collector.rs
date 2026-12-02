@@ -19,6 +19,80 @@ struct Stamp {
     modified: u128,
     identity: String,
 }
+
+fn sqlite_companion_path(path: &Path, suffix: &str) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+fn has_sqlite_companions(path: &Path) -> bool {
+    ["-wal", "-shm", "-journal"]
+        .into_iter()
+        .any(|suffix| fs::symlink_metadata(sqlite_companion_path(path, suffix)).is_ok())
+}
+
+fn sqlite_quiescent_stamp(path: &Path) -> Result<Option<Stamp>> {
+    if has_sqlite_companions(path) {
+        return Ok(None);
+    }
+    let mut base = stamp(path)?;
+    let mut f = File::open(path).map_err(|_| Error("source_unreadable"))?;
+    let mut header = [0u8; 100];
+    let n = f
+        .read(&mut header)
+        .map_err(|_| Error("source_unreadable"))?;
+    if has_sqlite_companions(path) {
+        return Ok(None);
+    }
+    base.identity = format!("sqlite-quiescent:{}:{}", base.identity, hash(&header[..n]));
+    Ok(Some(base))
+}
+
+#[cfg(windows)]
+fn windows_file_id(path: &Path) -> Result<(u32, u32, u32)> {
+    use std::os::windows::io::AsRawHandle;
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+    #[repr(C)]
+    #[derive(Default)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: FileTime,
+        last_access_time: FileTime,
+        last_write_time: FileTime,
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+    extern "system" {
+        fn GetFileInformationByHandle(
+            file: *mut std::ffi::c_void,
+            info: *mut ByHandleFileInformation,
+        ) -> i32;
+    }
+
+    let file = File::open(path).map_err(|_| Error("source_unreadable"))?;
+    let mut info = ByHandleFileInformation::default();
+    let ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+    if ok == 0 {
+        return Err(Error("source_unreadable"));
+    }
+    Ok((
+        info.volume_serial_number,
+        info.file_index_high,
+        info.file_index_low,
+    ))
+}
+
 fn stamp(path: &Path) -> Result<Stamp> {
     let m = fs::metadata(path).map_err(|_| Error("metadata_failed"))?;
     let modified = m
@@ -267,7 +341,9 @@ fn collect_inner(
                 let m = fs::metadata(entry.path()).map_err(|_| Error("source_unreadable"))?;
                 (m.dev(), m.ino())
             };
-            #[cfg(not(unix))]
+            #[cfg(windows)]
+            let handle = windows_file_id(entry.path())?;
+            #[cfg(not(any(unix, windows)))]
             let handle = {
                 if physical.len() >= 4096 {
                     return Err(Error("platform_file_limit"));
@@ -303,29 +379,81 @@ fn collect_inner(
         let status = &mut statuses[i];
         status.files += 1;
         let database = config.sources[i].adapter.ends_with("-sqlite");
+        let sqlite_cacheable = matches!(
+            config.sources[i].adapter.as_str(),
+            "agy-sqlite" | "hermes-sqlite"
+        );
+        let quiescent_before = if sqlite_cacheable {
+            sqlite_quiescent_stamp(&path)?
+        } else {
+            None
+        };
+        let mut cache_stamp_to_store: Option<Stamp> = None;
         let parsed = if database {
-            // Always query a readonly transaction: the main file's metadata
-            // cannot represent committed WAL updates.
-            let (parsed, bytes) = match config.sources[i].adapter.as_str() {
-                "agy-sqlite" => crate::sqlite::agy::parse_file_with_policy(&path, &resolver, &key)?,
-                "hermes-sqlite" => {
-                    crate::sqlite::hermes::parse_file_with_policy(&path, &resolver, &key)?
+            if let Some(qstamp) = quiescent_before.as_ref() {
+                if let Some(old) = cache.files.remove(&key).filter(|c| c.stamp == *qstamp) {
+                    if !has_sqlite_companions(&path) {
+                        status.cache_hits += 1;
+                        cache_stamp_to_store = Some(qstamp.clone());
+                        old.parsed
+                    } else {
+                        cache_dirty = true;
+                        let (parsed, bytes) = match config.sources[i].adapter.as_str() {
+                            "agy-sqlite" => {
+                                crate::sqlite::agy::parse_file_with_policy(&path, &resolver, &key)?
+                            }
+                            "hermes-sqlite" => crate::sqlite::hermes::parse_file_with_policy(
+                                &path, &resolver, &key,
+                            )?,
+                            _ => unreachable!(),
+                        };
+                        status.bytes_read += bytes;
+                        parsed
+                    }
+                } else {
+                    let (parsed, bytes) = match config.sources[i].adapter.as_str() {
+                        "agy-sqlite" => {
+                            crate::sqlite::agy::parse_file_with_policy(&path, &resolver, &key)?
+                        }
+                        "hermes-sqlite" => {
+                            crate::sqlite::hermes::parse_file_with_policy(&path, &resolver, &key)?
+                        }
+                        _ => unreachable!(),
+                    };
+                    status.bytes_read += bytes;
+                    if sqlite_quiescent_stamp(&path)?.as_ref() == Some(qstamp) {
+                        cache_dirty = true;
+                        cache_stamp_to_store = Some(qstamp.clone());
+                    }
+                    parsed
                 }
-                "openclaw-sqlite" => crate::sqlite::openclaw::parse_file_with_policy(
-                    &path,
-                    &resolver,
-                    &key,
-                    &backend_threads,
-                )?,
-                _ => unreachable!(),
-            };
-            status.bytes_read += bytes;
-            parsed
+            } else {
+                // Live WAL/journal DB or backend-dependent OpenClaw DB: always query read-only.
+                let (parsed, bytes) = match config.sources[i].adapter.as_str() {
+                    "agy-sqlite" => {
+                        crate::sqlite::agy::parse_file_with_policy(&path, &resolver, &key)?
+                    }
+                    "hermes-sqlite" => {
+                        crate::sqlite::hermes::parse_file_with_policy(&path, &resolver, &key)?
+                    }
+                    "openclaw-sqlite" => crate::sqlite::openclaw::parse_file_with_policy(
+                        &path,
+                        &resolver,
+                        &key,
+                        &backend_threads,
+                    )?,
+                    _ => unreachable!(),
+                };
+                status.bytes_read += bytes;
+                parsed
+            }
         } else if let Some(old) = cache.files.remove(&key).filter(|c| c.stamp == before) {
             status.cache_hits += 1;
+            cache_stamp_to_store = Some(before.clone());
             old.parsed
         } else {
             cache_dirty = true;
+            cache_stamp_to_store = Some(before.clone());
             let f = File::open(&path).map_err(|_| Error("source_unreadable"))?;
             let parser_adapter = if config.sources[i].adapter == "openclaw-codex-jsonl" {
                 "codex-jsonl"
@@ -427,11 +555,11 @@ fn collect_inner(
                 records.insert(rk, r.clone());
             }
         }
-        if !database {
+        if let Some(store_stamp) = cache_stamp_to_store {
             next.files.insert(
                 key,
                 Cached {
-                    stamp: before,
+                    stamp: store_stamp,
                     parsed,
                 },
             );
@@ -670,4 +798,31 @@ fn add_coverage(a: &mut Coverage, b: &Coverage) -> Result<()> {
         unallocated_tokens
     );
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_file_id_deduplicates_hardlinks_without_holding_handles() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.jsonl");
+        let b = dir.path().join("b.jsonl");
+        let link = dir.path().join("a-link.jsonl");
+        fs::write(&a, b"one").unwrap();
+        fs::write(&b, b"two").unwrap();
+        fs::hard_link(&a, &link).unwrap();
+
+        let id_a = windows_file_id(&a).unwrap();
+        let id_link = windows_file_id(&link).unwrap();
+        let id_b = windows_file_id(&b).unwrap();
+        assert_eq!(id_a, id_link);
+        assert_ne!(id_a, id_b);
+
+        // Handles must already be closed so removing files succeeds immediately on Windows.
+        fs::remove_file(&link).unwrap();
+        fs::remove_file(&a).unwrap();
+        fs::remove_file(&b).unwrap();
+    }
 }

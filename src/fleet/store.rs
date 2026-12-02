@@ -79,6 +79,7 @@ impl Store {
         }
         db(tx.execute_batch("PRAGMA user_version=2"))?;
         db(tx.commit())?;
+        db(conn.execute_batch("PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;"))?;
         Ok(Self {
             conn,
             has_failed_source: true,

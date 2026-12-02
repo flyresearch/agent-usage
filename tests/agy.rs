@@ -384,3 +384,39 @@ fn automatic_model_name_uses_actual_sqlite_adapter() {
     });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "synthetic-12345");
 }
+
+#[test]
+fn quiescent_sqlite_hits_cache_and_invalidates_on_update_or_wal() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("archived.db");
+    let conn = database(&path);
+    add(&conn, 0, generation(Some("first"), Some(instant())));
+    drop(conn);
+
+    let cache = dir.path().join("cache.json");
+    let first = collect(&config(&path), Some(&cache)).unwrap();
+    assert_eq!(first.totals.total().unwrap(), 122);
+    assert_eq!(first.sources[0].cache_hits, 0);
+
+    let warm = collect(&config(&path), Some(&cache)).unwrap();
+    assert_eq!(warm.totals.total().unwrap(), 122);
+    assert_eq!(warm.sources[0].cache_hits, 1);
+    assert_eq!(warm.sources[0].bytes_read, 0);
+
+    // Updating the DB invalidates the quiescent header/metadata stamp.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    add(&conn, 1, generation(Some("second"), Some(instant())));
+    drop(conn);
+    let updated = collect(&config(&path), Some(&cache)).unwrap();
+    assert_eq!(updated.totals.total().unwrap(), 244);
+    assert_eq!(updated.sources[0].cache_hits, 0);
+
+    // Opening WAL mode bypasses cache while companion WAL exists.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;")
+        .unwrap();
+    add(&conn, 2, generation(Some("third"), Some(instant())));
+    let wal_run = collect(&config(&path), Some(&cache)).unwrap();
+    assert_eq!(wal_run.totals.total().unwrap(), 366);
+    assert_eq!(wal_run.sources[0].cache_hits, 0);
+}

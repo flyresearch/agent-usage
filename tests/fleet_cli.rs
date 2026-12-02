@@ -49,6 +49,7 @@ fn cli_refresh_report_and_host_failure_preserve_last_good() {
         hosts: vec![one, two],
         timeout_seconds: 5,
         stale_after_seconds: 60,
+        max_concurrency: None,
     };
     let cfg_path = center.join("fleet.json");
     fs::write(&cfg_path, serde_json::to_vec(&cfg).unwrap()).unwrap();
@@ -92,6 +93,7 @@ fn report_does_not_create_missing_database() {
         hosts: vec![one],
         timeout_seconds: 5,
         stale_after_seconds: 60,
+        max_concurrency: None,
     };
     let path = d.path().join("fleet.json");
     fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
@@ -137,6 +139,7 @@ fn slow_batch_peer_does_not_make_an_older_result_look_new() {
         hosts: vec![fast, slow],
         timeout_seconds: 10,
         stale_after_seconds: 1,
+        max_concurrency: None,
     };
     let path = center.join("config.json");
     fs::write(&path, serde_json::to_vec(&cfg).unwrap()).unwrap();
@@ -150,4 +153,41 @@ fn slow_batch_peer_does_not_make_an_older_result_look_new() {
         chrono::DateTime::parse_from_rfc3339(report.hosts[1].last_success_at.as_ref().unwrap())
             .unwrap();
     assert!(second.signed_duration_since(first).num_seconds() >= 2);
+}
+
+#[test]
+fn worker_pool_runs_more_than_two_hosts_and_validates_max_concurrency() {
+    let d = tempfile::tempdir().unwrap();
+    let (h1, _) = setup(d.path(), "h1");
+    let (h2, _) = setup(d.path(), "h2");
+    let (h3, _) = setup(d.path(), "h3");
+    let (h4, _) = setup(d.path(), "h4");
+    let center = d.path().join("center");
+    fs::create_dir(&center).unwrap();
+    let legacy_json = serde_json::json!({
+        "schema_version": 1,
+        "hosts": [&h1, &h2, &h3, &h4],
+        "timeout_seconds": 10,
+        "stale_after_seconds": 60
+    });
+    let cfg: FleetConfig = serde_json::from_value(legacy_json.clone()).unwrap();
+    assert!(cfg.max_concurrency.is_none());
+    let serialized: serde_json::Value = serde_json::to_value(&cfg).unwrap();
+    assert!(serialized.get("max_concurrency").is_none());
+
+    let mut invalid = cfg.clone();
+    invalid.max_concurrency = Some(0);
+    assert!(invalid.validate().is_err());
+    invalid.max_concurrency = Some(17);
+    assert!(invalid.validate().is_err());
+
+    let mut pooled = cfg;
+    pooled.max_concurrency = Some(4);
+    let path = center.join("fleet.json");
+    fs::write(&path, serde_json::to_vec(&pooled).unwrap()).unwrap();
+    let report = run(&path, &center.join("fleet.db"), true).unwrap();
+    assert!(report.complete);
+    assert_eq!(report.hosts.len(), 4);
+    let ids: Vec<&str> = report.hosts.iter().map(|h| h.host_id.as_str()).collect();
+    assert_eq!(ids, vec!["h1", "h2", "h3", "h4"]);
 }

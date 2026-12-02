@@ -14,6 +14,8 @@ pub struct FleetConfig {
     pub timeout_seconds: u64,
     #[serde(default = "default_stale")]
     pub stale_after_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_concurrency: Option<usize>,
 }
 fn default_timeout() -> u64 {
     120
@@ -21,6 +23,7 @@ fn default_timeout() -> u64 {
 fn default_stale() -> u64 {
     900
 }
+const DEFAULT_CONCURRENCY: usize = 4;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
@@ -62,6 +65,9 @@ impl FleetConfig {
             || self.hosts.len() > 64
             || !(1..=3600).contains(&self.timeout_seconds)
             || !(1..=86400).contains(&self.stale_after_seconds)
+            || self
+                .max_concurrency
+                .is_some_and(|c| !(1..=16).contains(&c))
         {
             return Err(Error("invalid_fleet_config"));
         }
@@ -190,14 +196,21 @@ pub struct FleetReport {
 }
 
 /// Bounded synchronous orchestration. Run this CLI off the GUI thread.
-/// At most two collectors execute concurrently, each with its own deadline.
+/// Uses a bounded worker pool so slow or offline hosts never stall faster peers.
 pub fn run(
     config_path: &std::path::Path,
     store_path: &std::path::Path,
     refresh: bool,
 ) -> Result<FleetReport> {
     use chrono::Utc;
-    use std::{fs::File, time::Duration};
+    use std::{
+        fs::File,
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Mutex,
+        },
+        time::Duration,
+    };
     fn read(path: &std::path::Path) -> Result<FleetConfig> {
         let cfg: FleetConfig = serde_json::from_reader(
             File::open(path).map_err(|_| Error("fleet_config_read_failed"))?,
@@ -258,44 +271,68 @@ pub fn run(
     }
     let mut store = store::Store::open(&store_target)?;
     let generation = store.activate(&config)?;
-    for batch in config.hosts.chunks(2) {
-        let attempts = batch
-            .iter()
-            .map(|h| store.begin(&h.host_id, generation, Utc::now()))
-            .collect::<Result<Vec<_>>>()?;
-        let results = std::thread::scope(|scope| {
-            let workers: Vec<_> = batch
-                .iter()
-                .map(|host| {
-                    scope.spawn(|| {
-                        let result = transport::collect_host_detailed(
-                            host,
-                            Duration::from_secs(config.timeout_seconds),
-                        );
-                        (Utc::now(), result)
-                    })
-                })
-                .collect();
-            workers
-                .into_iter()
-                .map(|w| {
-                    w.join()
-                        .unwrap_or((Utc::now(), Err(Error("collection_failed").into())))
-                })
-                .collect::<Vec<_>>()
-        });
-        for (attempt, (received_at, result)) in attempts.iter().zip(results) {
-            if read(config_path)?.fingerprint()? != expected {
-                return Err(Error("configuration_changed"));
-            }
-            match result {
-                Ok(snapshot) => store.accept(attempt, &snapshot, received_at)?,
-                Err(error) => {
-                    let code = failure_code(error.error.0).unwrap_or("collection_failed");
-                    store.fail_with_source(attempt, code, error.source_id.as_deref())?;
+    let concurrency = config
+        .max_concurrency
+        .unwrap_or(DEFAULT_CONCURRENCY)
+        .min(config.hosts.len());
+    let next_host = AtomicUsize::new(0);
+    let store_mutex = Mutex::new(&mut store);
+    let fatal_error: Mutex<Option<Error>> = Mutex::new(None);
+    let timeout = Duration::from_secs(config.timeout_seconds);
+
+    std::thread::scope(|scope| {
+        for _ in 0..concurrency {
+            scope.spawn(|| loop {
+                if fatal_error.lock().unwrap().is_some() {
+                    break;
                 }
-            }
+                let index = next_host.fetch_add(1, Ordering::Relaxed);
+                let Some(host) = config.hosts.get(index) else {
+                    break;
+                };
+                let attempt = {
+                    let mut guard = store_mutex.lock().unwrap();
+                    match guard.begin(&host.host_id, generation, Utc::now()) {
+                        Ok(a) => a,
+                        Err(e) => {
+                            let mut fatal = fatal_error.lock().unwrap();
+                            if fatal.is_none() {
+                                *fatal = Some(e);
+                            }
+                            break;
+                        }
+                    }
+                };
+                let result = transport::collect_host_detailed(host, timeout);
+                let received_at = Utc::now();
+                let config_ok = read(config_path)
+                    .and_then(|c| c.fingerprint())
+                    .map(|fp| fp == expected);
+                let mut guard = store_mutex.lock().unwrap();
+                let outcome = match config_ok {
+                    Ok(true) => match result {
+                        Ok(snapshot) => guard.accept(&attempt, &snapshot, received_at),
+                        Err(error) => {
+                            let code = failure_code(error.error.0).unwrap_or("collection_failed");
+                            guard.fail_with_source(&attempt, code, error.source_id.as_deref())
+                        }
+                    },
+                    Ok(false) => Err(Error("configuration_changed")),
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = outcome {
+                    let mut fatal = fatal_error.lock().unwrap();
+                    if fatal.is_none() {
+                        *fatal = Some(e);
+                    }
+                    break;
+                }
+            });
         }
+    });
+
+    if let Some(err) = fatal_error.into_inner().unwrap() {
+        return Err(err);
     }
     if read(config_path)?.fingerprint()? != expected {
         return Err(Error("configuration_changed"));
