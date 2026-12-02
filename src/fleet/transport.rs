@@ -120,8 +120,13 @@ fn command(host: &HostConfig) -> Command {
     for key in [
         "HOME",
         "USERPROFILE",
+        "HOMEDRIVE",
+        "HOMEPATH",
         "SystemRoot",
+        "SystemDrive",
         "WINDIR",
+        "ProgramData",
+        "ALLUSERSPROFILE",
         "PATH",
         "TMPDIR",
         "TEMP",
@@ -258,5 +263,59 @@ fn collect_host_inner(
             return Ok(snapshot);
         }
         thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn child_command_preserves_windows_ssh_system_vars_only() {
+        let host = HostConfig {
+            host_id: "fixture".into(),
+            configuration_fingerprint: hash(b"fixture"),
+            transport: Transport::Ssh {
+                destination: "operator@synthetic-host".into(),
+                executable: "/opt/agent-usage/bin/agent-usage".into(),
+                config: "/var/lib/agent-usage/config.json".into(),
+                cache: None,
+                shell: RemoteShell::Posix,
+            },
+        };
+        let cmd = command(&host);
+        let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
+        if let Some(expected) = std::env::var_os("ProgramData") {
+            let has_program_data = envs.iter().any(|(k, v)| {
+                *k == OsStr::new("ProgramData") && *v == Some(expected.as_os_str())
+            });
+            assert!(
+                has_program_data,
+                "ProgramData must be preserved for Win32-OpenSSH initialization"
+            );
+        }
+        assert!(
+            envs.iter().all(|(k, _)| matches!(
+                k.to_str(),
+                Some(
+                    "HOME"
+                        | "USERPROFILE"
+                        | "HOMEDRIVE"
+                        | "HOMEPATH"
+                        | "SystemRoot"
+                        | "SystemDrive"
+                        | "WINDIR"
+                        | "ProgramData"
+                        | "ALLUSERSPROFILE"
+                        | "PATH"
+                        | "TMPDIR"
+                        | "TEMP"
+                        | "TMP"
+                        | "SSH_AUTH_SOCK"
+                )
+            )),
+            "unexpected environment variable leaked into fleet child command"
+        );
     }
 }
