@@ -54,6 +54,11 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
                     | "session-meta"
                     | "ai-title"
                     | "custom-title"
+                    // Turn-end status and context-window occupancy snapshots;
+                    // neither is a metered call, and context tokens repeat
+                    // input already billed by the response records.
+                    | "acp-terminal-state"
+                    | "context-usage"
             ) {
                 return Err(Error("unsupported_record_shape"));
             }

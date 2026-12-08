@@ -4,7 +4,7 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.1.0 is experimental; source parser version p2b-13, snapshot schema v1, and app-owned fleet store schema 2. The implemented surface includes Codex/Claude/WorkBuddy JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
+Package 0.1.0 is experimental; source parser version p2b-14, snapshot schema v1, and app-owned fleet store schema 2. The implemented surface includes Codex/Claude/WorkBuddy JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
 
 Tests use synthetic data and exercise the actual implementation. Native qualification covers macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU collectors; Linux x86_64 has not been natively qualified. Desktop UIs live in the separate UI repository. Hosted Windows MSVC CI has not been executed for these unpushed changes. A fresh checkout has no private config, cache, snapshot, model mapping, or ready-to-run source directories; follow the setup guide.
 
@@ -213,5 +213,6 @@ must have a configured alias. Missing or mismatched evidence still yields unknow
 ## Legacy WorkBuddy, compressed Codex rollouts, and read-only discovery
 
 - Parser `p2b-13` (`08b1f2f`) handles legacy WorkBuddy JSONL usage records alongside current records.
+- Parser `p2b-14` accepts WorkBuddy `acp-terminal-state` and `context-usage` records as non-metered metadata.
 - Collector revision `479a89b` adds streaming zstd decompression for `*.jsonl.zst` files in `codex-jsonl` and `openclaw-codex-jsonl` sources; corrupted streams fail explicitly rather than silently returning zero.
 - CLI revision `e28ccb1` adds the read-only `agent-usage discover` subcommand to inspect standard local agent directories during initial setup without modifying files or changing explicit-path enforcement in `collect`.

@@ -366,6 +366,10 @@ fn nonassistant_records_do_not_create_unmetered_gaps() {
         json!({"type":"message","role":"system"}),
         json!({"type":"function_call_result"}),
         json!({"type":"custom-title","customTitle":"PRIVATE-FIXTURE"}),
+        json!({"type":"acp-terminal-state","stopReason":"end_turn",
+            "providerData":{"finishReason":"stop","skipRun":false}}),
+        json!({"type":"context-usage","contextTokens":5000,
+            "usageByCategory":{"systemPrompt":1000,"conversation":4000}}),
     ])
     .unwrap();
     assert!(p.records.is_empty());

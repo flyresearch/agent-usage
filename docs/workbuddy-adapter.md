@@ -17,6 +17,9 @@ Nested subagent JSONL files use the same parser. Models require explicit private
 ## Supported accounting
 
 - Title-only metadata records, including `custom-title`, do not count as calls.
+- `acp-terminal-state` (turn-end status) and `context-usage` (context-window
+  occupancy snapshot) records do not count as calls; `contextTokens` repeats
+  input already reported by metered records and is never added to totals.
 - `message` and `function_call` records may carry usage; tool results and metadata
   without usage do not count. A `message.usage` mirror is never added again.
 - Assistant messages (including unknown-role messages) and function calls without
