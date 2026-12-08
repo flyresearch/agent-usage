@@ -1,6 +1,6 @@
 # P2a 配置与快照 v1
 
-权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-14`。配置使用 JSON，拒绝未知键。CLI：
+权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-15`。配置使用 JSON，拒绝未知键。CLI：
 
 ```sh
 cargo build --locked
@@ -37,9 +37,9 @@ agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE
 - `tokens` 和 `totals` 均为五个互斥非负 u64 整数：input、cache_read、cache_write、output、reasoning。求和溢出失败，不饱和截断。JavaScript 消费者须使用可保留 u64 精度的 JSON 解析方式。
 - `cost=null`，未估算费用。
 
-coverage 包含 usage_records、pending_files、unknown_total_carry、missing_time_records、unknown_model_records、unsupported_fields、counter_resets、streaming_regressions、unallocated_tokens。它们是记录/字段或 token 的计数，不含原始值。unknown_total_carry 是各日志累计 total 与已知 input+output 差额的最高值之和，不是可信可计费分项。相同日志的复制可能使此诊断金额重复；不可与 totals 相加。
+coverage 包含 usage_records、pending_files、unknown_total_carry、missing_time_records、unknown_model_records、unsupported_fields、unknown_type_records、counter_resets、streaming_regressions、unallocated_tokens。它们是记录/字段或 token 的计数，不含原始值。unknown_total_carry 是各日志累计 total 与已知 input+output 差额的最高值之和，不是可信可计费分项。相同日志的复制可能使此诊断金额重复；不可与 totals 相加。
 
-缺时间或流式消息跨日时 day=null；不以文件 mtime 补时间。日桶加未分摊严格等于 totals。total-only carry 不在此等式内。unknown 字段只标 coverage，未证明语义前不强行解释。unsupported_fields 可能包括供应商新增的非 token 元数据，不能直接解释为缺失 token 数。
+缺时间或流式消息跨日时 day=null；不以文件 mtime 补时间。日桶加未分摊严格等于 totals。total-only carry 不在此等式内。unknown 字段只标 coverage，未证明语义前不强行解释。unsupported_fields 可能包括供应商新增的非 token 元数据，不能直接解释为缺失 token 数。unknown_type_records 是未识别类型且不含用量类键的记录数（目前仅 WorkBuddy），只表示有未审核的记录类型，不代表缺失 token。
 
 ## 失败与原子性
 

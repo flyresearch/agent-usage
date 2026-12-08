@@ -49,6 +49,7 @@ pub fn project(
                 && c.unknown_total_carry == 0
                 && c.missing_identity_records == 0
                 && c.unsupported_fields == 0
+                && c.unknown_type_records == 0
                 && c.counter_resets == 0
         });
     let mut grouped: BTreeMap<(i64, String), (u64, MessageCount)> = BTreeMap::new();

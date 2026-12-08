@@ -236,6 +236,39 @@ fn missing_detail_and_trace_file_are_not_zero_usage() {
 }
 
 #[test]
+fn unknown_metadata_type_is_visible_but_does_not_stop_collection() {
+    let meta = json!({"type":"future-status","providerData":{"finishReason":"stop"},
+        "content":"mentions usage and tokens only in text"});
+    let p = parse(&[meta.clone(), row("known")]).unwrap();
+    assert_eq!(p.records.len(), 1);
+    assert_eq!(p.records[0].tokens.total().unwrap(), 130);
+    assert_eq!(p.coverage.unknown_type_records, 1);
+    for usage_like in [
+        json!({"type":"future-usage","contextTokens":5}),
+        json!({"type":"future-usage","providerData":{"stats":[{"Usage":{}}]}}),
+    ] {
+        assert_eq!(
+            parse(&[usage_like]).unwrap_err().0,
+            "unsupported_record_shape"
+        );
+    }
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("projects");
+    fs::create_dir(&root).unwrap();
+    write(&root.join("session.jsonl"), &[row("known"), meta]);
+    let cache = t.path().join("cache.json");
+    for warm in [false, true] {
+        let snapshot = collect(&config(&root), Some(&cache)).unwrap();
+        assert_eq!(snapshot.totals.total().unwrap(), 130);
+        assert!(!snapshot.coverage_complete);
+        assert_eq!(snapshot.sources[0].coverage.unknown_type_records, 1);
+        if warm {
+            assert_eq!(snapshot.sources[0].cache_hits, 1);
+        }
+    }
+}
+
+#[test]
 fn legacy_aggregate_is_unclassified_and_never_added_to_known_usage() {
     let legacy = json!({"type":"message","role":"assistant","providerData":{
         "model":"fixture-model","usage":{"input_tokens":1000,"output_tokens":20,"total_tokens":1020}

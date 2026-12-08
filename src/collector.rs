@@ -717,6 +717,7 @@ fn collect_inner(
             && c.missing_time_records == 0
             && c.unknown_model_records == 0
             && c.unsupported_fields == 0
+            && c.unknown_type_records == 0
             && c.counter_resets == 0
             && c.unallocated_tokens == 0
     });
@@ -793,6 +794,7 @@ fn add_coverage(a: &mut Coverage, b: &Coverage) -> Result<()> {
         missing_time_records,
         unknown_model_records,
         unsupported_fields,
+        unknown_type_records,
         counter_resets,
         streaming_regressions,
         unallocated_tokens

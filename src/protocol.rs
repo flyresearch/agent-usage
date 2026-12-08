@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "p2b-14";
+pub const PARSER_VERSION: &str = "p2b-15";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -223,6 +223,8 @@ pub struct Coverage {
     pub missing_time_records: u64,
     pub unknown_model_records: u64,
     pub unsupported_fields: u64,
+    /// Records of an unrecognized type that carry no usage-like key.
+    pub unknown_type_records: u64,
     pub counter_resets: u64,
     pub streaming_regressions: u64,
     pub unallocated_tokens: u64,

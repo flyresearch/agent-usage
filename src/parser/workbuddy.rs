@@ -2,6 +2,19 @@
 //! field structure. No database, credentials, trace totals, or billing calls.
 use super::*;
 
+/// Any key, at any depth, that could carry metered quantities. Record content
+/// strings are never inspected, only object keys.
+fn has_usage_like_key(v: &Value) -> bool {
+    match v {
+        Value::Object(m) => m.iter().any(|(k, v)| {
+            let k = k.to_ascii_lowercase();
+            k.contains("usage") || k.contains("token") || has_usage_like_key(v)
+        }),
+        Value::Array(a) => a.iter().any(has_usage_like_key),
+        _ => false,
+    }
+}
+
 fn detail(u: &Value, field: &str, key: &str, cov: &mut Coverage) -> Result<u64> {
     let value = u.get(field).ok_or(Error("missing_token_field"))?;
     let entries = value.as_array().ok_or(Error("unsupported_usage_shape"))?;
@@ -60,7 +73,13 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
                     | "acp-terminal-state"
                     | "context-usage"
             ) {
-                return Err(Error("unsupported_record_shape"));
+                // A new metadata type must not stop collection, but anything
+                // that could carry tokens stays fail-closed until reviewed.
+                if has_usage_like_key(&v) {
+                    return Err(Error("unsupported_record_shape"));
+                }
+                out.coverage.unknown_type_records += 1;
+                continue;
             }
             // Streaming/tool-call fragments can precede the metered record.
             // Reconcile by the same response identity after reading the file.
