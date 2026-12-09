@@ -1,6 +1,6 @@
 # P2a 配置与快照 v1
 
-权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-15`。配置使用 JSON，拒绝未知键。CLI：
+权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-16`。配置使用 JSON，拒绝未知键。CLI：
 
 ```sh
 cargo build --locked

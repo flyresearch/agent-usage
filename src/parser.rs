@@ -665,7 +665,15 @@ pub fn parse_with_policy(
             }
             let message_key = hash(id.as_bytes());
             check_claude_identity(&mut claude_identities, &message_key, request.is_some())?;
-            let key = hash(&serde_json::to_vec(&(id, request)).unwrap());
+            // Without a requestId the message id is only as unique as the backend
+            // makes it; local OpenAI-compatible servers emit per-process counters
+            // (msg_1, msg_2, ...) that repeat across sessions. Scope such ids to
+            // their session so unrelated calls are not merged as one stream.
+            let session = request
+                .is_none()
+                .then(|| v["sessionId"].as_str())
+                .flatten();
+            let key = hash(&serde_json::to_vec(&(id, request, session)).unwrap());
             let record = Record {
                 messages: MessageCount::one(),
                 key: key.clone(),

@@ -1029,3 +1029,30 @@ fn non_codex_adapter_ignores_jsonl_zst_files() {
     let snap = collect(&cfg, None).unwrap();
     assert_eq!(snap.sources[0].files, 0);
 }
+#[test]
+fn claude_counter_ids_without_request_are_scoped_to_their_session() {
+    let call = |session: &str, input: u64, read: u64, output: u64| {
+        json!({"type":"assistant","timestamp":T,"sessionId":session,"message":{"id":"msg_2","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":input,"cache_read_input_tokens":read,"cache_creation_input_tokens":0,"output_tokens":output}}})
+    };
+    let parsed = parse(
+        &[call("s1", 15474, 15325, 42), call("s2", 15254, 7890, 200)],
+        "claude-jsonl",
+    )
+    .unwrap();
+    assert_eq!(parsed.records.len(), 2);
+    let same = parse(
+        &[call("s1", 10, 5, 1), call("s1", 10, 5, 3)],
+        "claude-jsonl",
+    )
+    .unwrap();
+    assert_eq!(same.records.len(), 1);
+    assert_eq!(same.records[0].tokens.output, 3);
+    let mut a = call("s1", 10, 5, 1);
+    a["requestId"] = json!("req");
+    let mut b = call("s2", 9, 6, 1);
+    b["requestId"] = json!("req");
+    assert_eq!(
+        parse(&[a, b], "claude-jsonl").unwrap_err().0,
+        "conflicting_stream_update"
+    );
+}
