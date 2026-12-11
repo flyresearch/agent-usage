@@ -101,7 +101,10 @@ fn rule_boundaries_and_invalid_policy() {
         json!({"mode":"pattern","sources":{"a":["gpt-* "]}}),
         json!({"mode":"pattern","sources":{"missing":["gpt-"]}}),
         json!({"mode":"pattern","sources":{"a":["gpt-","gpt-"]}}),
-        json!({"mode":"explicit","sources":{}}),
+        json!({"mode":"explicit","sources":{"a":[]}}),
+        json!({"mode":"passthrough","sources":{"missing":[]}}),
+        json!({"mode":"passthrough","sources":{"a":["gpt-"]}}),
+        json!({"mode":"unknown_mode","sources":{}}),
     ] {
         let mut value = serde_json::to_value(&c).unwrap();
         value["model_name_policy"] = policy;
@@ -122,4 +125,60 @@ fn legacy_config_serialization_and_fingerprint_are_stable() {
         hash(serde_json::to_string(&c).unwrap().as_bytes()),
         "9a3e81bc7c14b2344b27d829f87f03c366f2ac37dd8c09d444c90572b45e2891"
     );
+}
+#[test]
+fn default_passthrough_and_explicit_mode_work() {
+    let t = tempfile::tempdir().unwrap();
+    let a = t.path().join("a");
+    let b = t.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("qwen.jsonl"), fixture("qwen4-35b-a3b")).unwrap();
+    fs::write(
+        b.join("gguf.jsonl"),
+        fixture("unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"),
+    )
+    .unwrap();
+    fs::write(b.join("bad.jsonl"), fixture("unmapped/model:v1")).unwrap();
+    let mut c = cfg(&a, &b);
+    c.model_name_policy = None;
+    c.model_aliases.insert(
+        "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M".into(),
+        "qwen4-35b-a3b-direct".into(),
+    );
+    let cache = t.path().join("cache.json");
+    let snap = collect(&c, Some(&cache)).unwrap();
+    let models: BTreeMap<_, _> = snap
+        .rows
+        .iter()
+        .map(|r| (r.model.clone(), r.source_id.clone()))
+        .collect();
+    assert_eq!(models.get("qwen4-35b-a3b").map(String::as_str), Some("a"));
+    assert_eq!(
+        models.get("qwen4-35b-a3b-direct").map(String::as_str),
+        Some("b")
+    );
+    assert_eq!(models.get("unknown").map(String::as_str), Some("b"));
+
+    c.model_name_policy = Some(ModelNamePolicy {
+        mode: "explicit".into(),
+        sources: BTreeMap::new(),
+    });
+    assert!(c.validate_policy().is_ok());
+    let explicit = collect(&c, Some(&cache)).unwrap();
+    assert!(explicit
+        .rows
+        .iter()
+        .any(|r| r.source_id == "a" && r.model == "unknown"));
+
+    c.model_name_policy = Some(ModelNamePolicy {
+        mode: "passthrough".into(),
+        sources: BTreeMap::from([("a".into(), Vec::new())]),
+    });
+    assert!(c.validate_policy().is_ok());
+    let scoped = collect(&c, Some(&cache)).unwrap();
+    assert!(scoped
+        .rows
+        .iter()
+        .any(|r| r.source_id == "a" && r.model == "qwen4-35b-a3b"));
 }

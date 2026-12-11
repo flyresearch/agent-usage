@@ -73,10 +73,7 @@ pub fn parse_file(
 ) -> Result<(Parsed, u64)> {
     parse_file_with_policy(
         path,
-        &ModelResolver {
-            aliases,
-            prefixes: &[],
-        },
+        &ModelResolver::default_for(aliases),
         file_key,
         backend_threads,
     )

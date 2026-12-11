@@ -48,14 +48,7 @@ pub fn parse_file(
     aliases: &BTreeMap<String, String>,
     file_key: &str,
 ) -> Result<(Parsed, u64)> {
-    parse_file_with_policy(
-        path,
-        &ModelResolver {
-            aliases,
-            prefixes: &[],
-        },
-        file_key,
-    )
+    parse_file_with_policy(path, &ModelResolver::default_for(aliases), file_key)
 }
 pub fn parse_file_with_policy(
     path: &Path,

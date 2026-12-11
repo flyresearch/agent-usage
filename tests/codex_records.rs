@@ -100,7 +100,7 @@ fn compaction_model_requires_matching_response_evidence() {
     assert_eq!(p.coverage.unknown_model_records, 0);
     for event in [
         compacted("other", "synthetic-model"),
-        compacted("compact", "unaliased-model"),
+        compacted("compact", "invalid/model"),
         json!({"type":"compacted","payload":{"compaction_response_id":"compact"}}),
     ] {
         let p = parse(&[context(), record("compact", 30, 5), event]).unwrap();
@@ -649,6 +649,7 @@ fn automatic_compaction_model_still_requires_matching_response() {
     let prefixes = vec!["synthetic-".to_string()];
     let resolver = ModelResolver {
         aliases: &aliases,
+        passthrough: false,
         prefixes: &prefixes,
     };
     for (id, expected) in [("compact", "synthetic-1"), ("other", "unknown")] {

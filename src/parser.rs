@@ -207,10 +207,7 @@ pub fn parse(
     parse_with_policy(
         reader,
         adapter,
-        &ModelResolver {
-            aliases,
-            prefixes: &[],
-        },
+        &ModelResolver::default_for(aliases),
         file_key,
     )
 }
