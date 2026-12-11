@@ -65,9 +65,7 @@ impl FleetConfig {
             || self.hosts.len() > 64
             || !(1..=3600).contains(&self.timeout_seconds)
             || !(1..=86400).contains(&self.stale_after_seconds)
-            || self
-                .max_concurrency
-                .is_some_and(|c| !(1..=16).contains(&c))
+            || self.max_concurrency.is_some_and(|c| !(1..=16).contains(&c))
         {
             return Err(Error("invalid_fleet_config"));
         }

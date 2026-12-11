@@ -666,10 +666,7 @@ pub fn parse_with_policy(
             // makes it; local OpenAI-compatible servers emit per-process counters
             // (msg_1, msg_2, ...) that repeat across sessions. Scope such ids to
             // their session so unrelated calls are not merged as one stream.
-            let session = request
-                .is_none()
-                .then(|| v["sessionId"].as_str())
-                .flatten();
+            let session = request.is_none().then(|| v["sessionId"].as_str()).flatten();
             let key = hash(&serde_json::to_vec(&(id, request, session)).unwrap());
             let record = Record {
                 messages: MessageCount::one(),

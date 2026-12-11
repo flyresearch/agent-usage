@@ -288,9 +288,9 @@ mod tests {
         let cmd = command(&host);
         let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
         if let Some(expected) = std::env::var_os("ProgramData") {
-            let has_program_data = envs.iter().any(|(k, v)| {
-                *k == OsStr::new("ProgramData") && *v == Some(expected.as_os_str())
-            });
+            let has_program_data = envs
+                .iter()
+                .any(|(k, v)| *k == OsStr::new("ProgramData") && *v == Some(expected.as_os_str()));
             assert!(
                 has_program_data,
                 "ProgramData must be preserved for Win32-OpenSSH initialization"

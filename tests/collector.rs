@@ -1031,9 +1031,7 @@ fn non_codex_adapter_ignores_jsonl_zst_files() {
 }
 #[test]
 fn claude_counter_ids_without_request_are_scoped_to_their_session() {
-    let call = |session: &str, input: u64, read: u64, output: u64| {
-        json!({"type":"assistant","timestamp":T,"sessionId":session,"message":{"id":"msg_2","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":input,"cache_read_input_tokens":read,"cache_creation_input_tokens":0,"output_tokens":output}}})
-    };
+    let call = |session: &str, input: u64, read: u64, output: u64| json!({"type":"assistant","timestamp":T,"sessionId":session,"message":{"id":"msg_2","model":"fixture-model","stop_reason":"end_turn","usage":{"input_tokens":input,"cache_read_input_tokens":read,"cache_creation_input_tokens":0,"output_tokens":output}}});
     let parsed = parse(
         &[call("s1", 15474, 15325, 42), call("s2", 15254, 7890, 200)],
         "claude-jsonl",
