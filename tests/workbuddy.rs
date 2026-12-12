@@ -514,3 +514,72 @@ fn automatic_model_name_uses_actual_workbuddy_parser() {
     });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "fixture-1");
 }
+
+#[test]
+fn legacy_aggregate_covers_its_turn_fragments_as_one_unit() {
+    let user = json!({"type":"message","role":"user","content":"PRIVATE-FIXTURE"});
+    let fragment = json!({"type":"function_call","providerData":{}});
+    let step = json!({"type":"message","role":"assistant","providerData":{"model":"auto"}});
+    let legacy = json!({"type":"message","role":"assistant","providerData":{
+        "model":"auto","usage":{"input_tokens":1000,"output_tokens":20,"total_tokens":1020}
+    }});
+    let p = parse(&[
+        user.clone(),
+        step.clone(),
+        fragment.clone(),
+        fragment.clone(),
+        legacy,
+    ])
+    .unwrap();
+    assert_eq!(p.coverage.unclassified_usage_records, 1);
+    assert_eq!(p.coverage.unmetered_files, 1);
+    // Without an aggregate, each unnamed fragment of each turn stays visible.
+    let p = parse(&[user.clone(), step, fragment.clone(), user, fragment]).unwrap();
+    assert_eq!(p.coverage.unclassified_usage_records, 3);
+}
+
+#[test]
+fn failed_call_marker_is_its_own_gap_not_an_unclassified_response() {
+    let failed = json!({"type":"message","role":"assistant","status":"incomplete","content":"PRIVATE-FIXTURE",
+        "providerData":{"agent":"fixture","conversationRequestId":"turn","skipRun":true,
+        "error":{"message":"Interrupted by user","isNetworkError":false,"isStreamTimeout":false,"isRetryable":false}}});
+    let p = parse(&[row("known"), failed.clone()]).unwrap();
+    assert_eq!(p.coverage.failed_call_records, 1);
+    assert_eq!(p.coverage.unclassified_usage_records, 0);
+    assert_eq!(p.records[0].tokens.total().unwrap(), 130);
+    let p = parse(std::slice::from_ref(&failed)).unwrap();
+    assert_eq!(
+        (p.coverage.failed_call_records, p.coverage.unmetered_files),
+        (1, 0)
+    );
+    // A marker that names a response is not a bare failure placeholder.
+    let mut named = failed;
+    named["providerData"]["messageId"] = json!("orphan");
+    let p = parse(&[named]).unwrap();
+    assert_eq!(
+        (
+            p.coverage.failed_call_records,
+            p.coverage.unclassified_usage_records
+        ),
+        (0, 1)
+    );
+}
+
+#[test]
+fn failed_calls_keep_the_source_partial() {
+    let t = tempfile::tempdir().unwrap();
+    let root = t.path().join("projects");
+    fs::create_dir(&root).unwrap();
+    write(
+        &root.join("session.jsonl"),
+        &[
+            row("known"),
+            json!({"type":"message","role":"assistant","status":"incomplete",
+                "providerData":{"skipRun":true,"error":{"message":"aborted"}}}),
+        ],
+    );
+    let snapshot = collect(&config(&root), None).unwrap();
+    assert_eq!(snapshot.sources[0].status, "partial");
+    assert!(!snapshot.coverage_complete);
+    assert_eq!(snapshot.sources[0].coverage.failed_call_records, 1);
+}

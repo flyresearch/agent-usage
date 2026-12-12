@@ -92,6 +92,20 @@ impl<'a> Message<'a> {
             .map(|b| std::str::from_utf8(b).map_err(|_| Error("invalid_protobuf_utf8")))
             .transpose()
     }
+    /// The field's only value, or None when it is absent or repeated. Never
+    /// errors, for shape checks that report a mismatch as a coverage gap.
+    pub fn single(&self, n: u32) -> Option<Value<'a>> {
+        self.0.get(&n).filter(|v| v.len() == 1).map(|v| v[0])
+    }
+    pub fn has(&self, n: u32) -> bool {
+        self.0.contains_key(&n)
+    }
+    pub fn field_numbers(&self) -> impl Iterator<Item = u32> + '_ {
+        self.0.keys().copied()
+    }
+    pub fn count(&self, n: u32) -> u64 {
+        self.0.get(&n).map_or(0, |v| v.len() as u64)
+    }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

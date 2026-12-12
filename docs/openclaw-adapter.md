@@ -25,6 +25,15 @@ runtime linkage fails. `sourceSeq`, model names and current `session_windows`
 harness labels are not historical backend evidence. Runtime usage is counted
 only as diagnostic records, never added to transcript/backend totals.
 
+Since p2b-18, a transcript without a runtime mapping is also an excluded mirror
+when `__openclaw.mirrorOrigin` is `codex-app-server` and `mirrorIdentity` begins
+with a well-formed turn UUID (`<uuid>:...`) that appears as a `turn_id` in the
+dedicated backend logs. On the qualification host all 487 token-bearing mirror
+turns were found in the backend logs, with mirror totals equal to or lower than
+the backend's. A truncated identity, an unknown turn or another origin stays
+unclassified. A `provider=openclaw`, `model=delivery-mirror` echo with all-zero
+usage is a mirror; any nonzero count on it stays unclassified.
+
 For messages without Codex linkage, the qualified non-Codex transport APIs are
 `openai-completions`, `anthropic-messages`, and `google-generative-ai`. Assistant
 usage on these paths is counted only without mirror-origin metadata. Other

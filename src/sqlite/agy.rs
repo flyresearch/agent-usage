@@ -1,7 +1,10 @@
 //! agy field projection reviewed against the pinned MIT tokscale-core adapter.
 //! Unlike the reference, errors are not empty results and date never uses mtime
 //! or session creation as a substitute for a missing generation timestamp.
-use super::{open_readonly, wire::Message};
+use super::{
+    open_readonly,
+    wire::{Message, Value},
+};
 use crate::{
     parser::{Parsed, Record},
     protocol::*,
@@ -99,9 +102,10 @@ pub fn parse_file_with_policy(
                 }
             }
             if let Some(generation) = m.message(20)? {
-                if let Some(index) = generation.number(3)? {
-                    insert_time(&mut by_index, index, time);
-                }
+                // proto3 omits a zero index: a present generation without #3
+                // is generation 0 (verified against response-id joins).
+                let index = generation.number(3)?.unwrap_or(0);
+                insert_time(&mut by_index, index, time);
             }
         }
     }
@@ -133,7 +137,8 @@ pub fn parse_file_with_policy(
                 continue;
             }
             out.coverage.usage_records += 1;
-            out.coverage.unsupported_fields += usage.unknown_fields(&[1, 2, 3, 5, 9, 10, 11]);
+            out.coverage.unsupported_fields += usage_metadata_gaps(&usage)
+                + usage.unknown_fields(&[1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12]);
             let tokens = Tokens {
                 input: token(&usage, 1)?
                     .checked_add(token(&usage, 2)?)
@@ -157,11 +162,28 @@ pub fn parse_file_with_policy(
             let response = usage.string(11)?.filter(|s| !s.trim().is_empty());
             let raw_model = chat.string(19)?.filter(|s| !s.trim().is_empty());
             if response.is_none() && raw_model.is_none() {
-                // A placeholder can already contain fixed input counters before
-                // a model response exists. Do not claim those as known usage.
-                out.coverage.unclassified_usage_records += 1;
-                continue;
+                let nonempty = |n| matches!(chat.single(n), Some(Value::Bytes(b)) if !b.is_empty());
+                let completed = output > 0 || token(&usage, 2)? > 0 || nonempty(11) || nonempty(12);
+                if !completed {
+                    // A request started and superseded before any response: only
+                    // the prefilled prompt counter exists, so usage is unknown.
+                    let started_only = usage.field_numbers().all(|n| n == 1)
+                        && usage.number(1)? == chat.number(3)?
+                        && [11, 12].iter().all(|n| {
+                            !chat.has(*n)
+                                || matches!(chat.single(*n), Some(Value::Bytes(b)) if b.is_empty())
+                        });
+                    if started_only {
+                        out.coverage.failed_call_records += 1;
+                    } else {
+                        out.coverage.unclassified_usage_records += 1;
+                    }
+                    continue;
+                }
             }
+            // A completed call without a model id keeps its tokens; its display
+            // name (#21) resolves only through an explicit alias, else unknown.
+            let raw_model = raw_model.or(chat.string(21)?.filter(|s| !s.trim().is_empty()));
             let native = if let Some(meta) = chat.message(9)? {
                 timestamp(meta.message(4)?)?
             } else {
@@ -249,4 +271,35 @@ pub fn parse_file_with_policy(
         .map_err(|_| Error("sqlite_transaction_failed"))?;
     out.records = records.into_values().collect();
     Ok((out, bytes_read))
+}
+
+/// Usage fields #6 (provider enum), #7/#12 (response ids) and #8 (session label
+/// pair) carry no tokens. Recognize only the observed shapes; anything else is
+/// counted as unsupported rather than silently accepted.
+fn utf8(v: Option<Value<'_>>) -> Option<&str> {
+    match v {
+        Some(Value::Bytes(b)) => std::str::from_utf8(b).ok(),
+        _ => None,
+    }
+}
+fn usage_metadata_gaps(usage: &Message<'_>) -> u64 {
+    let ok = |n: u32| match n {
+        6 => matches!(usage.single(6), Some(Value::Integer(_))),
+        7 => utf8(usage.single(7)).is_some(),
+        12 => utf8(usage.single(12)).is_some_and(|id| utf8(usage.single(11)) == Some(id)),
+        8 => match usage.single(8) {
+            Some(Value::Bytes(b)) => Message::parse(b).is_ok_and(|m| {
+                m.field_numbers().eq([1, 2])
+                    && utf8(m.single(1)).is_some()
+                    && utf8(m.single(2)).is_some()
+            }),
+            _ => false,
+        },
+        _ => true,
+    };
+    [6, 7, 8, 12]
+        .into_iter()
+        .filter(|n| usage.has(*n) && !ok(*n))
+        .map(|n| usage.count(n))
+        .sum()
 }

@@ -420,3 +420,93 @@ fn quiescent_sqlite_hits_cache_and_invalidates_on_update_or_wal() {
     assert_eq!(wal_run.totals.total().unwrap(), 366);
     assert_eq!(wal_run.sources[0].cache_hits, 0);
 }
+fn generation_with(usage_extra: &[u8], chat_extra: &[u8], model: bool) -> Vec<u8> {
+    let mut usage = Vec::new();
+    for (n, value) in [(1, 3), (2, 10), (3, 9), (5, 100), (9, 7), (10, 2)] {
+        usage.extend(integer(n, value));
+    }
+    usage.extend(blob(11, b"response"));
+    usage.extend(usage_extra);
+    let mut chat = blob(4, &usage);
+    if model {
+        chat.extend(blob(19, b"synthetic-model"));
+    }
+    chat.extend(blob(9, &blob(4, &timestamp(instant()))));
+    chat.extend(chat_extra);
+    blob(1, &chat)
+}
+fn gaps(data: Vec<u8>) -> Snapshot {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.db");
+    let conn = database(&path);
+    add(&conn, 0, data);
+    collect(&config(&path), None).unwrap()
+}
+#[test]
+fn observed_usage_metadata_shapes_are_known_and_others_stay_visible() {
+    let mut label = blob(1, b"sessionID");
+    label.extend(blob(2, b"42"));
+    let mut known = integer(6, 26);
+    known.extend(blob(7, b"response"));
+    known.extend(blob(8, &label));
+    known.extend(blob(12, b"response"));
+    let s = gaps(generation_with(&known, &[], true));
+    assert_eq!(s.sources[0].coverage.unsupported_fields, 0);
+    assert_eq!(s.totals.total().unwrap(), 122);
+    let mut bad_label = blob(1, b"sessionID");
+    bad_label.extend(integer(3, 1));
+    for bad in [
+        blob(6, b"not-an-enum"),
+        [integer(6, 1), integer(6, 2)].concat(),
+        blob(12, b"different-response"),
+        blob(8, &bad_label),
+        integer(7, 1),
+        integer(13, 5),
+    ] {
+        let s = gaps(generation_with(&bad, &[], true));
+        assert!(s.sources[0].coverage.unsupported_fields > 0);
+        assert_eq!(s.totals.total().unwrap(), 122);
+    }
+}
+#[test]
+fn started_only_placeholder_is_a_failed_call_but_completed_call_keeps_tokens() {
+    // Only the prefilled prompt counter, mirrored in chat #3, empty durations.
+    let mut chat = blob(4, &integer(1, 1500));
+    chat.extend(integer(3, 1500));
+    chat.extend(blob(11, b""));
+    chat.extend(blob(12, b""));
+    let s = gaps(blob(1, &chat));
+    assert_eq!(s.sources[0].coverage.failed_call_records, 1);
+    assert_eq!(s.sources[0].coverage.unclassified_usage_records, 0);
+    assert_eq!(s.totals.total().unwrap(), 0);
+    assert!(!s.coverage_complete);
+    // Same shape without the mirrored counter is not provably a placeholder.
+    let s = gaps(blob(1, &blob(4, &integer(1, 1500))));
+    assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
+    // A call with output but no model id or response id is still billed.
+    let mut usage = Vec::new();
+    for (n, value) in [(1, 1400), (2, 24000), (3, 65), (10, 65)] {
+        usage.extend(integer(n, value));
+    }
+    let mut chat = blob(4, &usage);
+    chat.extend(blob(9, &blob(4, &timestamp(instant()))));
+    chat.extend(blob(21, b"Display Name (Medium)"));
+    let s = gaps(blob(1, &chat));
+    assert_eq!(s.totals.total().unwrap(), 25465);
+    assert_eq!(s.rows[0].model, "unknown");
+    assert_eq!(s.sources[0].coverage.missing_identity_records, 1);
+    assert_eq!(s.sources[0].coverage.unknown_model_records, 1);
+}
+#[test]
+fn generation_zero_step_without_index_supplies_the_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.db");
+    let conn = database(&path);
+    add(&conn, 0, generation(None, None));
+    let mut s = blob(1, &timestamp(instant()));
+    s.extend(blob(20, b""));
+    conn.execute("INSERT INTO steps VALUES(15,?1)", [s])
+        .unwrap();
+    let snap = collect(&config(&path), None).unwrap();
+    assert_eq!(snap.rows[0].day.as_deref(), Some("2026-01-02"));
+}

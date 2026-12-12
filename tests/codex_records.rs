@@ -660,3 +660,17 @@ fn automatic_compaction_model_still_requires_matching_response() {
         assert_eq!(p.records[0].model, expected);
     }
 }
+#[test]
+fn response_model_field_is_authoritative() {
+    let mut r = record("one", 10, 2);
+    r["payload"]["model"] = json!("synthetic-model");
+    let p = parse(&[r]).unwrap();
+    assert_eq!(p.records[0].model, "test-model");
+    assert_eq!(p.coverage.unsupported_fields, 0);
+    let mut r = record("two", 10, 2);
+    r["payload"]["model"] = json!(7);
+    assert_eq!(
+        parse(&[context(), r]).unwrap().coverage.unsupported_fields,
+        1
+    );
+}

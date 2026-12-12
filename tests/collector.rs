@@ -96,7 +96,8 @@ fn reset_with_last_is_explicit() {
     a["payload"]["info"]["last_token_usage"] = json!({"input_tokens":10,"output_tokens":1});
     let p = parse(&[codex(1000, 0, 100, 0, T), a], "codex-jsonl").unwrap();
     assert_eq!(sum(&p).total().unwrap(), 1111);
-    assert_eq!(p.coverage.counter_resets, 1);
+    assert_eq!(p.coverage.counter_restarts, 1);
+    assert_eq!(p.coverage.counter_resets, 0);
 }
 #[test]
 fn invalid_counts_and_subsets_fail() {
@@ -853,7 +854,7 @@ fn codex_exact_last_reset_requires_a_new_explicit_matching_task() {
     )
     .unwrap();
     assert_eq!(sum(&parsed).total().unwrap(), 175);
-    assert_eq!(parsed.coverage.counter_resets, 1);
+    assert_eq!(parsed.coverage.counter_restarts, 1);
     for tail in [
         vec![task("one"), context("one")],
         vec![task("two"), context("mismatch")],
@@ -1053,4 +1054,170 @@ fn claude_counter_ids_without_request_are_scoped_to_their_session() {
         parse(&[a, b], "claude-jsonl").unwrap_err().0,
         "conflicting_stream_update"
     );
+}
+fn claude_with(extra: Value) -> Value {
+    let mut v = claude(75, T);
+    let usage = v["message"]["usage"].as_object_mut().unwrap();
+    for (k, x) in extra.as_object().unwrap() {
+        usage.insert(k.clone(), x.clone());
+    }
+    v
+}
+#[test]
+fn claude_standard_metadata_is_known_and_thinking_is_split_into_reasoning() {
+    let iteration = json!([{"type":"message","input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":75,"cache_creation":{"ephemeral_5m_input_tokens":20}}]);
+    let p = parse(
+        &[claude_with(json!({"inference_geo":"global","speed":"standard","fallback_credit":null,"output_tokens_details":{"thinking_tokens":30},"iterations":iteration}))],
+        "claude-jsonl",
+    )
+    .unwrap();
+    assert_eq!(p.coverage.unsupported_fields, 0);
+    let t = sum(&p);
+    assert_eq!((t.output, t.reasoning, t.total().unwrap()), (45, 30, 205));
+    let p = parse(
+        &[claude_with(json!({"inference_geo":"","iterations":[]}))],
+        "claude-jsonl",
+    )
+    .unwrap();
+    assert_eq!(p.coverage.unsupported_fields, 0);
+}
+#[test]
+fn claude_billing_relevant_or_inconsistent_metadata_stays_visible() {
+    for extra in [
+        json!({"speed":"fast"}),
+        json!({"inference_geo":"us"}),
+        json!({"fallback_credit":{"tokens":1}}),
+        json!({"output_tokens_details":{"thinking_tokens":76}}),
+        json!({"output_tokens_details":{"thinking_tokens":1,"new_bucket":5}}),
+        json!({"iterations":[{"input_tokens":5,"output_tokens":75}]}),
+        json!({"iterations":[{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":75,"extra_tokens":3}]}),
+    ] {
+        let p = parse(&[claude_with(extra.clone())], "claude-jsonl").unwrap();
+        assert_eq!(p.coverage.unsupported_fields, 1, "{extra}");
+        assert_eq!(sum(&p).total().unwrap(), 205, "{extra}");
+    }
+}
+#[test]
+fn claude_stages_that_differ_only_in_reasoning_split_merge() {
+    let mut a = claude_with(json!({"output_tokens_details":{"thinking_tokens":0}}));
+    a["message"]["usage"]["output_tokens"] = json!(400);
+    let mut b = claude_with(json!({"output_tokens_details":{"thinking_tokens":300}}));
+    b["message"]["usage"]["output_tokens"] = json!(420);
+    let p = parse(&[a, b], "claude-jsonl").unwrap();
+    assert_eq!(p.records.len(), 1);
+    let t = sum(&p);
+    assert_eq!((t.output, t.reasoning), (420, 0));
+}
+fn tc(total: [u64; 4], last: Option<[u64; 4]>, reported: Option<u64>, time: &str) -> Value {
+    let u = |a: [u64; 4], r: Option<u64>| {
+        let mut v = json!({"input_tokens":a[0],"cached_input_tokens":a[1],"output_tokens":a[2],"reasoning_output_tokens":a[3]});
+        v["total_tokens"] = json!(r.unwrap_or(a[0] + a[2]));
+        v
+    };
+    let mut info = json!({"total_token_usage":u(total, reported)});
+    if let Some(l) = last {
+        info["last_token_usage"] = u(l, None);
+    }
+    json!({"type":"event_msg","timestamp":time,"payload":{"type":"token_count","model":"fixture-model","info":info}})
+}
+#[test]
+fn proven_codex_counter_restart_is_exact_and_not_a_gap() {
+    let p = parse(
+        &[
+            tc(
+                [1000, 0, 100, 0],
+                Some([1000, 0, 100, 0]),
+                None,
+                "2026-01-01T00:00:00Z",
+            ),
+            tc(
+                [2000, 0, 200, 0],
+                Some([1000, 0, 100, 0]),
+                None,
+                "2026-01-01T00:00:01Z",
+            ),
+            // Restart: the new total is exactly this call.
+            tc(
+                [50, 0, 5, 0],
+                Some([50, 0, 5, 0]),
+                None,
+                "2026-01-01T00:00:02Z",
+            ),
+            tc(
+                [80, 0, 8, 0],
+                Some([30, 0, 3, 0]),
+                None,
+                "2026-01-01T00:00:03Z",
+            ),
+        ],
+        "codex-jsonl",
+    )
+    .unwrap();
+    assert_eq!(
+        (p.coverage.counter_restarts, p.coverage.counter_resets),
+        (1, 0)
+    );
+    assert_eq!(sum(&p).total().unwrap(), 2200 + 88);
+}
+#[test]
+fn codex_restart_to_an_earlier_total_stays_ambiguous() {
+    let r = parse(
+        &[
+            tc(
+                [50, 0, 5, 0],
+                Some([50, 0, 5, 0]),
+                None,
+                "2026-01-01T00:00:00Z",
+            ),
+            tc(
+                [2000, 0, 200, 0],
+                Some([1950, 0, 195, 0]),
+                None,
+                "2026-01-01T00:00:01Z",
+            ),
+            tc(
+                [50, 0, 5, 0],
+                Some([50, 0, 5, 0]),
+                None,
+                "2026-01-01T00:00:02Z",
+            ),
+        ],
+        "codex-jsonl",
+    );
+    assert!(r.is_err() || r.unwrap().coverage.counter_resets == 1);
+}
+#[test]
+fn codex_context_estimate_is_not_unknown_carry_but_other_gaps_are() {
+    let p = parse(
+        &[
+            tc(
+                [0, 0, 0, 0],
+                Some([0, 0, 0, 0]),
+                Some(158_293),
+                "2026-01-01T00:00:00Z",
+            ),
+            tc(
+                [100, 0, 10, 0],
+                Some([100, 0, 10, 0]),
+                Some(158_403),
+                "2026-01-01T00:00:01Z",
+            ),
+        ],
+        "codex-jsonl",
+    )
+    .unwrap();
+    assert_eq!(p.coverage.context_estimate_records, 1);
+    assert_eq!(p.coverage.unknown_total_carry, 0);
+    assert_eq!(sum(&p).total().unwrap(), 110);
+    let p = parse(
+        &[tc(
+            [100, 0, 10, 0],
+            Some([100, 0, 10, 0]),
+            Some(500),
+            "2026-01-01T00:00:00Z",
+        )],
+        "codex-jsonl",
+    )
+    .unwrap();
+    assert_eq!(p.coverage.unknown_total_carry, 390);
 }

@@ -6,8 +6,8 @@
 
 使用互斥 token bucket：非缓存 input、cache_read、cache_write、非 reasoning output、reasoning。只有来源明确提供 reasoning 子集时才拆分；未提供时保留在 output，不能猜测。父 bucket 的细分不能再次计入总数。负数、非整数、子集超过父计数必须诊断。
 
-- **Codex**：input 包含 cache_read 与 cache_write，output 包含 reasoning；新格式 token_usage_record 按 response 身份计入实际 usage，token_count 仅作镜像/上下文估算检查；旧格式按累计差分与重放规则处理，不能累加每个快照。计数回退需显式策略。total-only carry 单列未分类诊断，不补到可计费分项。
-- **Claude Code**：input、cache read、cache creation 独立；cache TTL 是 creation 子集。p2a-5 对已识别的 TTL>creation 矛盾隔离该消息的 cache-write、保留其他独立分项，并标 invalid_cache_ttl_records；输出为已知用量，不把有争议的分项声称为真实零。同一 message/request 流式更新不能反复累加；P1 的字段 max 参考例不等于已确定所有异常更新策略。
+- **Codex**：input 包含 cache_read 与 cache_write，output 包含 reasoning；新格式 token_usage_record 按 response 身份计入实际 usage，token_count 仅作镜像/上下文估算检查；旧格式按累计差分与重放规则处理，不能累加每个快照。计数回退需显式策略。total-only carry 单列未分类诊断，不补到可计费分项。p2b-18 起：回退后新 total 恰等于本次 last 且从未出现过的，视为计数器在该调用处重启（按 last 精确计费，记 `counter_restarts`，不算缺口），其余回退仍记 `counter_resets`；五个分项显式为 0 而 `total_tokens>0` 的快照是上下文估算（如导入的外部历史），记 `context_estimate_records`，之后 total 与分项之差恰等于该估算时不计 carry。
+- **Claude Code**：input、cache read、cache creation 独立；cache TTL 是 creation 子集。p2a-5 对已识别的 TTL>creation 矛盾隔离该消息的 cache-write、保留其他独立分项，并标 invalid_cache_ttl_records；输出为已知用量，不把有争议的分项声称为真实零。同一 message/request 流式更新不能反复累加；P1 的字段 max 参考例不等于已确定所有异常更新策略。p2b-18 起 `output_tokens_details.thinking_tokens`（output 的显式子集）拆入 reasoning；`iterations` 仅在各项合计等于顶层四个分项时视为冗余明细；`speed=standard`、`inference_geo=global/空`、`fallback_credit=null` 视为不影响计费的元数据，其他取值计入 unsupported_fields。若同一消息各阶段仅 reasoning 拆分不同，按未拆分的 output 比较。Codex `token_usage_record` 自带的 `model` 优先于所属 turn 的模型。
 - **agy**：gen_metadata 的 chatModel #1 → usage #4；input=#1+#2、cache_read=#5、output=#9、reasoning=#10，#3 是输出总量。时间从 native timestamp 或 steps 关联取得；不能用文件 mtime。protobuf 映射为逆向观察，应对未知 schema 提示。
 - **Hermes**：以 model usage 表为主体，含辅助调用；sessions 仅补主调用未覆盖残差，负残差须诊断。output 包含 reasoning，input 不含 cache。跨日聚合无法重建日分配时保留 interval 和 unallocated。
 - **OpenClaw**：支持 SQLite 普通 JSON 和 Zstd。专属 Codex HOME 是 Codex harness 主来源；主库/runtime 对应调用仅核对。明确的非 Codex 来源独立计入；无法确认的历史来源单列 unclassified。归属依赖可靠 linkage/明确配置，不凭模型名或当前窗口标签判断历史。

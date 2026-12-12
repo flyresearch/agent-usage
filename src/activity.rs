@@ -51,6 +51,7 @@ pub fn project(
                 && c.unsupported_fields == 0
                 && c.unknown_type_records == 0
                 && c.counter_resets == 0
+                && c.failed_call_records == 0
         });
     let mut grouped: BTreeMap<(i64, String), (u64, MessageCount)> = BTreeMap::new();
     let mut unlocated_records = 0u64;

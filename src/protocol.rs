@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "p2b-17";
+pub const PARSER_VERSION: &str = "p2b-18";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -271,6 +271,12 @@ pub struct Coverage {
     /// Records of an unrecognized type that carry no usage-like key.
     pub unknown_type_records: u64,
     pub counter_resets: u64,
+    /// Calls the agent recorded as failed or interrupted without any usage;
+    /// their token cost (possibly nonzero for a partial stream) is unknown.
+    pub failed_call_records: u64,
+    /// Cumulative counters proven to restart at a call (new total == that
+    /// call's usage, never seen before): billed exactly, informational only.
+    pub counter_restarts: u64,
     pub streaming_regressions: u64,
     pub unallocated_tokens: u64,
 }

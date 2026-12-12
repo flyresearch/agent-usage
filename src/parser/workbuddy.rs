@@ -31,6 +31,9 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
     let mut seen = BTreeMap::new();
     let mut unmetered = BTreeSet::new();
     let mut anonymous_unmetered = 0u64;
+    // Unnamed fragments of the current user turn. An aggregate-only record for
+    // the turn covers them, so the turn is one unclassified unit, not N.
+    let mut pending_anonymous = 0u64;
     loop {
         bytes.clear();
         if reader
@@ -81,6 +84,23 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
                 out.coverage.unknown_type_records += 1;
                 continue;
             }
+            // The agent's own end-of-call marker for a failed or interrupted
+            // request: no response identity, model or usage was ever written.
+            if kind == "message"
+                && v["status"] == "incomplete"
+                && pd["skipRun"] == true
+                && pd["error"].is_object()
+                && pd.get("messageId").is_none()
+                && pd.get("model").is_none()
+            {
+                out.coverage.failed_call_records += 1;
+                continue;
+            }
+            if kind == "message" && v["role"] == "user" {
+                anonymous_unmetered = anonymous_unmetered
+                    .checked_add(std::mem::take(&mut pending_anonymous))
+                    .ok_or(Error("token_overflow"))?;
+            }
             // Streaming/tool-call fragments can precede the metered record.
             // Reconcile by the same response identity after reading the file.
             let possible_response = kind == "function_call"
@@ -93,7 +113,7 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
                 if let Some(id) = pd["messageId"].as_str().filter(|s| !s.is_empty()) {
                     unmetered.insert(hash(&serde_json::to_vec(&("workbuddy", id)).unwrap()));
                 } else {
-                    anonymous_unmetered = anonymous_unmetered
+                    pending_anonymous = pending_anonymous
                         .checked_add(1)
                         .ok_or(Error("token_overflow"))?;
                 }
@@ -124,9 +144,7 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
             if number(u, "total_tokens", true)? != total {
                 return Err(Error("invalid_reported_total"));
             }
-            anonymous_unmetered = anonymous_unmetered
-                .checked_add(1)
-                .ok_or(Error("token_overflow"))?;
+            pending_anonymous = 1;
             continue;
         }
         unknown_fields(
@@ -241,12 +259,15 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
         }
     }
     out.coverage.unclassified_usage_records = anonymous_unmetered
-        .checked_add(
-            unmetered
-                .iter()
-                .filter(|key| !seen.contains_key(*key))
-                .count() as u64,
-        )
+        .checked_add(pending_anonymous)
+        .and_then(|n| {
+            n.checked_add(
+                unmetered
+                    .iter()
+                    .filter(|key| !seen.contains_key(*key))
+                    .count() as u64,
+            )
+        })
         .ok_or(Error("token_overflow"))?;
     if seen.is_empty() && out.coverage.unclassified_usage_records > 0 {
         out.coverage.unmetered_files = 1;

@@ -367,6 +367,7 @@ fn collect_inner(
         )
     });
     let mut backend_threads = BTreeSet::new();
+    let mut backend_turns = BTreeSet::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
@@ -441,6 +442,7 @@ fn collect_inner(
                         &resolver,
                         &key,
                         &backend_threads,
+                        &backend_turns,
                     )?,
                     _ => unreachable!(),
                 };
@@ -489,6 +491,7 @@ fn collect_inner(
             if let Some(thread) = &parsed.codex_thread {
                 backend_threads.insert(thread.clone());
             }
+            backend_turns.extend(parsed.codex_turns.iter().cloned());
         }
         if !parsed.records.is_empty() {
             if let Some(thread) = &parsed.codex_thread {
@@ -638,6 +641,7 @@ fn collect_inner(
         } else if s.coverage.unmetered_files == s.files {
             s.status = "unmetered".into();
         } else if s.coverage.unclassified_usage_records > 0
+            || s.coverage.failed_call_records > 0
             || s.coverage.unmetered_files > 0
             || s.coverage.invalid_cache_ttl_records > 0
             || s.coverage.unclassified_fork_prefix_records > 0
@@ -719,6 +723,7 @@ fn collect_inner(
             && c.unsupported_fields == 0
             && c.unknown_type_records == 0
             && c.counter_resets == 0
+            && c.failed_call_records == 0
             && c.unallocated_tokens == 0
     });
     let snapshot = Snapshot {
@@ -796,6 +801,8 @@ fn add_coverage(a: &mut Coverage, b: &Coverage) -> Result<()> {
         unsupported_fields,
         unknown_type_records,
         counter_resets,
+        failed_call_records,
+        counter_restarts,
         streaming_regressions,
         unallocated_tokens
     );

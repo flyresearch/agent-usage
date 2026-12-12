@@ -131,9 +131,19 @@ impl ResponseUsage {
                 return Err(Error("invalid_response_cumulative"));
             }
         }
+        let own_model = p
+            .get("model")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        if p.get("model")
+            .is_some_and(|m| !m.is_null() && own_model.is_none())
+        {
+            cov.unsupported_fields += 1;
+        }
         unknown_fields(
             p,
             &[
+                "model",
                 "thread_id",
                 "turn_id",
                 "session_id",
@@ -188,9 +198,13 @@ impl ResponseUsage {
             .insert(key.clone(), (signature, records.len()));
         self.last = Some(usage);
         self.compacted = false;
-        let raw_model = context
-            .model
-            .filter(|_| context.turn == Some(hash(turn_id.as_bytes()).as_str()));
+        // The response's own model is authoritative; older records omit it and
+        // fall back to the model of the turn that produced them.
+        let raw_model = own_model.or_else(|| {
+            context
+                .model
+                .filter(|_| context.turn == Some(hash(turn_id.as_bytes()).as_str()))
+        });
         records.push(Record {
             messages: MessageCount::one(),
             key,

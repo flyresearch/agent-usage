@@ -325,3 +325,82 @@ fn automatic_model_name_respects_openclaw_attribution() {
     });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "synthetic-1");
 }
+const TURN: &str = "019a0000-0000-7000-8000-000000000001";
+fn backend_with_turn(root: &Path, c: &mut Config) {
+    let logs = root.join("backend");
+    std::fs::create_dir(&logs).unwrap();
+    let events = [
+        json!({"type":"session_meta","payload":{"id":"thread"}}),
+        json!({"type":"turn_context","payload":{"turn_id":TURN,"model":"synthetic"}}),
+        json!({"timestamp":"2026-01-01T00:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":2,"total_tokens":110}}}}),
+    ];
+    std::fs::write(
+        logs.join("a.jsonl"),
+        events.iter().map(|e| format!("{e}\n")).collect::<String>(),
+    )
+    .unwrap();
+    c.sources.push(Source {
+        id: "backend".into(),
+        adapter: "openclaw-codex-jsonl".into(),
+        paths: vec![logs],
+    });
+}
+fn mirror(identity: &str) -> Value {
+    let mut m = message("openai-responses");
+    m["message"]["__openclaw"] =
+        json!({"runId":"unlinked","mirrorOrigin":"codex-app-server","mirrorIdentity":identity});
+    m
+}
+#[test]
+fn codex_mirror_is_proven_by_its_backend_turn_without_runtime_events() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("a.db");
+    let c = db(&p);
+    add(&c, 1, &mirror(&format!("{TURN}:assistant")), false);
+    add(&c, 2, &mirror(&format!("{TURN}:tool:exec-1:call")), true);
+    // Not a backend turn, a truncated id, and a non-Codex origin stay gaps.
+    add(
+        &c,
+        3,
+        &mirror("019a0000-0000-7000-8000-00000000ffff:assistant"),
+        false,
+    );
+    add(&c, 4, &mirror("019a0000-0000***:assistant"), false);
+    let mut other = mirror(&format!("{TURN}:assistant"));
+    other["message"]["__openclaw"]["mirrorOrigin"] = json!("other");
+    add(&c, 5, &other, false);
+    let mut cfg = config(&p);
+    backend_with_turn(d.path(), &mut cfg);
+    let cache = d.path().join("cache.json");
+    for _ in 0..2 {
+        let s = collect(&cfg, Some(&cache)).unwrap();
+        assert_eq!(s.totals.total().unwrap(), 110);
+        let oc = &s.sources[0].coverage;
+        assert_eq!(
+            (oc.mirrored_usage_records, oc.unclassified_usage_records),
+            (2, 3)
+        );
+    }
+}
+#[test]
+fn zero_usage_delivery_echo_is_not_a_gap_but_nonzero_is() {
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path().join("a.db");
+    let c = db(&p);
+    let mut echo = message("openclaw-transcript");
+    echo["message"]["provider"] = json!("openclaw");
+    echo["message"]["model"] = json!("delivery-mirror");
+    echo["message"]["usage"] =
+        json!({"input":0,"output":0,"cacheRead":0,"cacheWrite":0,"totalTokens":0});
+    add(&c, 1, &echo, false);
+    let mut billed = echo.clone();
+    billed["message"]["usage"]["input"] = json!(5);
+    billed["message"]["usage"]["totalTokens"] = json!(5);
+    add(&c, 2, &billed, false);
+    let s = collect(&config(&p), None).unwrap();
+    let oc = &s.sources[0].coverage;
+    assert_eq!(
+        (oc.mirrored_usage_records, oc.unclassified_usage_records),
+        (1, 1)
+    );
+}

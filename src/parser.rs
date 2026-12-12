@@ -50,6 +50,10 @@ pub struct Parsed {
     pub coverage: Coverage,
     #[serde(default)]
     pub codex_thread: Option<String>,
+    /// Hashed Codex turn ids seen in this file, so OpenClaw mirrors of a turn
+    /// can be proven to duplicate backend usage.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub codex_turns: BTreeSet<String>,
 }
 fn number(v: &Value, name: &str, required: bool) -> Result<u64> {
     match v.get(name) {
@@ -180,6 +184,72 @@ fn canonical(a: [u64; 5]) -> Result<Tokens> {
     t.total()?;
     Ok(t)
 }
+/// Claude usage fields that carry no extra tokens when they hold the values
+/// observed so far. Any other value stays a visible coverage gap: a non-standard
+/// speed, region or fallback credit can change billing, and iterations that do
+/// not add up to the top-level usage would mean the parent buckets are partial.
+/// `thinking_tokens` is an explicit reasoning subset of output and is split out.
+fn claude_usage_metadata(u: &Value, tokens: &mut Tokens, cov: &mut Coverage) -> Result<()> {
+    let is = |key: &str, ok: &[&str]| match u.get(key) {
+        None | Some(Value::Null) => true,
+        Some(Value::String(s)) => ok.contains(&s.as_str()),
+        _ => false,
+    };
+    for (key, ok) in [
+        ("speed", &["standard"][..]),
+        ("inference_geo", &["global", ""][..]),
+        ("fallback_credit", &[][..]),
+    ] {
+        if !is(key, ok) {
+            cov.unsupported_fields += 1;
+        }
+    }
+    if let Some(details) = u.get("output_tokens_details").filter(|d| !d.is_null()) {
+        if !details.is_object() {
+            cov.unsupported_fields += 1;
+        } else {
+            let thinking = number(details, "thinking_tokens", false)?;
+            if thinking <= tokens.output {
+                tokens.output -= thinking;
+                tokens.reasoning = thinking;
+            } else {
+                cov.unsupported_fields += 1;
+            }
+            unknown_fields(details, &["thinking_tokens"], cov);
+        }
+    }
+    if let Some(iterations) = u.get("iterations").filter(|i| !i.is_null()) {
+        let fields = [
+            "input_tokens",
+            "output_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ];
+        let consistent = iterations.as_array().is_some_and(|items| {
+            items.is_empty()
+                || fields.iter().all(|f| {
+                    items
+                        .iter()
+                        .try_fold(0u64, |sum, item| {
+                            sum.checked_add(item.get(*f).and_then(Value::as_u64).unwrap_or(0))
+                        })
+                        .is_some_and(|sum| {
+                            Some(sum) == u.get(*f).and_then(Value::as_u64).or(Some(0))
+                        })
+                }) && items.iter().all(|item| {
+                    item.as_object().is_some_and(|m| {
+                        m.keys().all(|k| {
+                            fields.contains(&k.as_str()) || k == "cache_creation" || k == "type"
+                        })
+                    })
+                })
+        });
+        if !consistent {
+            cov.unsupported_fields += 1;
+        }
+    }
+    Ok(())
+}
 fn unknown_fields(v: &Value, known: &[&str], cov: &mut Coverage) {
     if let Some(map) = v.as_object() {
         cov.unsupported_fields +=
@@ -247,6 +317,10 @@ pub fn parse_with_policy(
     let mut claude: BTreeMap<String, Record> = BTreeMap::new();
     let mut claude_identities = BTreeMap::new();
     let mut carry = 0;
+    // Cumulative totals already observed, and the latest context-only estimate
+    // (Codex sizing imported history before any model call).
+    let mut seen_totals: BTreeSet<[u64; 5]> = BTreeSet::new();
+    let mut estimate_offset = 0u64;
     let mut reader = reader;
     let mut bytes = Vec::new();
     loop {
@@ -300,6 +374,9 @@ pub fn parse_with_policy(
                     .filter(|s| !s.is_empty())
                     .map(|s| hash(s.as_bytes()))
                     .filter(|id| task_ids.insert(id.clone()));
+                if let Some(id) = &pending_task {
+                    out.codex_turns.insert(id.clone());
+                }
             }
             if kind == "session_meta" {
                 let parent = fork_parent(p)?;
@@ -373,6 +450,9 @@ pub fn parse_with_policy(
             if kind == "turn_context" {
                 current_model = codex_model(p).map(str::to_owned);
                 context_turn = p["turn_id"].as_str().map(|s| hash(s.as_bytes()));
+                if let Some(id) = &context_turn {
+                    out.codex_turns.insert(id.clone());
+                }
                 response_usage.turn_context(
                     context_turn.as_deref(),
                     current_model.as_deref(),
@@ -494,11 +574,21 @@ pub fn parse_with_policy(
                 if info["total_token_usage"].get("total_tokens").is_some() {
                     let reported = number(&info["total_token_usage"], "total_tokens", true)?;
                     let known = t[0].checked_add(t[2]).ok_or(Error("token_overflow"))?;
-                    carry = carry.max(
-                        reported
-                            .checked_sub(known)
-                            .ok_or(Error("invalid_reported_total"))?,
-                    );
+                    let gap = reported
+                        .checked_sub(known)
+                        .ok_or(Error("invalid_reported_total"))?;
+                    let explicit_zero = ["input_tokens", "output_tokens"]
+                        .iter()
+                        .all(|k| info["total_token_usage"].get(*k).is_some());
+                    if t == [0; 5] && explicit_zero && reported > 0 {
+                        // No billable bucket at all: a context-size estimate,
+                        // e.g. of imported history, not usage. Later totals
+                        // carry it as a constant offset over their buckets.
+                        out.coverage.context_estimate_records += 1;
+                        estimate_offset = reported;
+                    } else if gap != estimate_offset {
+                        carry = carry.max(gap);
+                    }
                 }
             }
             // Exact replay is identified before applying any baseline mutation.
@@ -511,6 +601,8 @@ pub fn parse_with_policy(
                 }
                 continue;
             }
+            // Insert after the replay check: an exact replay is skipped above.
+            let fresh_total = total.is_some_and(|t| seen_totals.insert(t));
             let (increment, next) = match (total, last, previous) {
                 (Some(t), _, Some(p)) if t == p => continue,
                 (Some(t), Some(l), p) => {
@@ -520,6 +612,11 @@ pub fn parse_with_policy(
                         let sum = |a: [u64; 5]| a.into_iter().map(u128::from).sum::<u128>();
                         let before = sum(p.unwrap());
                         let now = sum(t);
+                        // The counter restarted at this call: the new total is
+                        // exactly this call and was never a total before, so it
+                        // cannot be a stale out-of-order snapshot. Billing `l`
+                        // is exact; nothing between the two totals is unseen.
+                        let restarted = t == l && fresh_total;
                         let explicit_reset = t == l
                             && pending_task
                                 .as_ref()
@@ -533,7 +630,11 @@ pub fn parse_with_policy(
                         {
                             return Err(Error("ambiguous_counter_regression"));
                         }
-                        out.coverage.counter_resets += 1;
+                        if restarted {
+                            out.coverage.counter_restarts += 1;
+                        } else {
+                            out.coverage.counter_resets += 1;
+                        }
                     }
                     (l, Some(t))
                 }
@@ -634,6 +735,7 @@ pub fn parse_with_policy(
                     &mut out.coverage,
                 );
             }
+            claude_usage_metadata(u, &mut tokens, &mut out.coverage)?;
             unknown_fields(
                 u,
                 &[
@@ -644,6 +746,11 @@ pub fn parse_with_policy(
                     "cache_creation",
                     "service_tier",
                     "server_tool_use",
+                    "inference_geo",
+                    "speed",
+                    "fallback_credit",
+                    "output_tokens_details",
+                    "iterations",
                 ],
                 &mut out.coverage,
             );
@@ -782,12 +889,27 @@ pub fn merge_claude(old: &mut Record, mut new: Record, coverage: &mut Coverage) 
         old.tokens.cache_write = 0;
         new.tokens.cache_write = 0;
     }
-    let a = old.tokens.array();
-    let b = new.tokens.array();
+    let comparable = |a: [u64; 5], b: [u64; 5]| {
+        (
+            a.iter().zip(b).all(|(x, y)| y >= *x),
+            a.iter().zip(b).all(|(x, y)| y <= *x),
+        )
+    };
+    let (mut up, mut down) = comparable(old.tokens.array(), new.tokens.array());
+    if !up && !down && (old.tokens.reasoning > 0 || new.tokens.reasoning > 0) {
+        // Stages may disagree only on the reasoning split of the same output.
+        // Compare (and keep) the unsplit output rather than reject the message.
+        for t in [&mut old.tokens, &mut new.tokens] {
+            t.output = t
+                .output
+                .checked_add(t.reasoning)
+                .ok_or(Error("token_overflow"))?;
+            t.reasoning = 0;
+        }
+        (up, down) = comparable(old.tokens.array(), new.tokens.array());
+    }
     // Comparable updates can be reordered. Incomparable revisions are ambiguous;
     // reject rather than invent a componentwise-max bill that never existed.
-    let up = a.iter().zip(b).all(|(x, y)| y >= *x);
-    let down = a.iter().zip(b).all(|(x, y)| y <= *x);
     if !up && !down {
         return Err(Error("conflicting_stream_update"));
     }

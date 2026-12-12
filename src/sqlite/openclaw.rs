@@ -76,6 +76,7 @@ pub fn parse_file(
         &ModelResolver::default_for(aliases),
         file_key,
         backend_threads,
+        &BTreeSet::new(),
     )
 }
 pub fn parse_file_with_policy(
@@ -83,6 +84,7 @@ pub fn parse_file_with_policy(
     aliases: &ModelResolver<'_>,
     file_key: &str,
     backend_threads: &BTreeSet<String>,
+    backend_turns: &BTreeSet<String>,
 ) -> Result<(Parsed, u64)> {
     let mut conn = open_readonly(path)?;
     let tx = conn
@@ -182,6 +184,27 @@ pub fn parse_file_with_policy(
                 }
                 continue;
             }
+            // Without a runtime event, a Codex app-server mirror still names its
+            // turn: `<turn uuid>:<kind>...`. Only a turn present in the dedicated
+            // backend logs proves the usage is already counted there.
+            let oc = &m["__openclaw"];
+            if oc["mirrorOrigin"] == "codex-app-server" {
+                let turn = oc["mirrorIdentity"]
+                    .as_str()
+                    .and_then(|id| id.split_once(':'))
+                    .map(|(turn, _)| turn)
+                    .filter(|t| is_uuid(t));
+                if turn.is_some_and(|t| backend_turns.contains(&hash(t.as_bytes()))) {
+                    out.coverage.mirrored_usage_records += 1;
+                    continue;
+                }
+            }
+            // OpenClaw's own delivery echo of an already-sent message: a mirror
+            // with no usage of its own. Any nonzero count stays unclassified.
+            if m["provider"] == "openclaw" && m["model"] == "delivery-mirror" && t.total()? == 0 {
+                out.coverage.mirrored_usage_records += 1;
+                continue;
+            }
             let api = m["api"].as_str().unwrap_or("");
             // Only explicit message transport APIs qualify these paths. An
             // OpenAI Responses model name/provider alone cannot prove harness.
@@ -254,4 +277,12 @@ pub fn parse_file_with_policy(
     tx.rollback()
         .map_err(|_| Error("sqlite_transaction_failed"))?;
     Ok((out, bytes_read))
+}
+
+fn is_uuid(s: &str) -> bool {
+    s.len() == 36
+        && s.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
