@@ -9,7 +9,7 @@ fn now() -> chrono::DateTime<Utc> {
 fn host(id: &str) -> HostConfig {
     HostConfig {
         host_id: id.into(),
-        configuration_fingerprint: hash(id.as_bytes()),
+        configuration_fingerprint: Some(hash(id.as_bytes())),
         transport: Transport::Local {
             executable: std::env::temp_dir()
                 .join("synthetic-collector")
@@ -212,4 +212,29 @@ fn schema_one_readonly_and_upgrade_keep_last_good_and_scope_failure_details() {
     assert!(store.report(&cfg, now()).unwrap().hosts[0]
         .failed_source_id
         .is_none());
+}
+#[test]
+fn optional_host_fingerprint_accepts_remote_config_changes_but_still_checks_host_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("fleet.sqlite");
+    let mut cfg = config(&["a"]);
+    cfg.hosts[0].configuration_fingerprint = None;
+    let mut store = Store::open(&db).unwrap();
+    let g = store.activate(&cfg).unwrap();
+    let attempt = store.begin("a", g, now()).unwrap();
+    let mut s = snapshot("a", 42);
+    s.configuration_fingerprint = hash(b"reconfigured-remote");
+    store.accept(&attempt, &s, now()).unwrap();
+    let report = store.report(&cfg, now()).unwrap();
+    assert_eq!(report.hosts[0].state, "fresh");
+    assert!(report.hosts[0].included);
+    assert_eq!(report.totals.unwrap().input, 42);
+    let mut wrong_host = snapshot("b", 10);
+    let attempt2 = store.begin("a", g, now()).unwrap();
+    assert_eq!(
+        store.accept(&attempt2, &wrong_host, now()).unwrap_err().0,
+        "fleet_snapshot_identity_mismatch"
+    );
+    wrong_host.host_id = "a".into();
+    assert!(store.accept(&attempt2, &wrong_host, now()).is_ok());
 }

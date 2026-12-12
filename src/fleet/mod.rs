@@ -28,7 +28,8 @@ const DEFAULT_CONCURRENCY: usize = 4;
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
     pub host_id: String,
-    pub configuration_fingerprint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub configuration_fingerprint: Option<String>,
     pub transport: Transport,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,7 +74,9 @@ impl FleetConfig {
         for h in &self.hosts {
             if !label(&h.host_id)
                 || !ids.insert(&h.host_id)
-                || !fingerprint(&h.configuration_fingerprint)
+                || h.configuration_fingerprint
+                    .as_deref()
+                    .is_some_and(|f| !fingerprint(f))
             {
                 return Err(Error("invalid_fleet_host"));
             }

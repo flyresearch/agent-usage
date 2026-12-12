@@ -257,7 +257,10 @@ fn collect_host_inner(
                 serde_json::from_slice(data).map_err(|_| Error("invalid_snapshot"))?;
             validate_snapshot(&snapshot)?;
             if snapshot.host_id != host.host_id
-                || snapshot.configuration_fingerprint != host.configuration_fingerprint
+                || host
+                    .configuration_fingerprint
+                    .as_deref()
+                    .is_some_and(|expected| snapshot.configuration_fingerprint != expected)
             {
                 return Err(Error("fleet_snapshot_identity_mismatch"));
             }
@@ -276,7 +279,7 @@ mod tests {
     fn child_command_preserves_windows_ssh_system_vars_only() {
         let host = HostConfig {
             host_id: "fixture".into(),
-            configuration_fingerprint: hash(b"fixture"),
+            configuration_fingerprint: Some(hash(b"fixture")),
             transport: Transport::Ssh {
                 destination: "operator@synthetic-host".into(),
                 executable: "/opt/agent-usage/bin/agent-usage".into(),

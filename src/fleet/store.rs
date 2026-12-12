@@ -10,7 +10,7 @@ pub struct Attempt {
     host: String,
     generation: i64,
     serial: i64,
-    fingerprint: String,
+    fingerprint: Option<String>,
 }
 type StoredHost = (
     Option<String>,
@@ -109,7 +109,8 @@ impl Store {
         })?;
         db(tx.execute("INSERT INTO fleet_meta VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation,configuration=excluded.configuration",params![generation,fingerprint]))?;
         for host in &config.hosts {
-            db(tx.execute("INSERT INTO fleet_hosts(host,generation,fingerprint) VALUES(?1,?2,?3) ON CONFLICT(host) DO UPDATE SET generation=excluded.generation,fingerprint=excluded.fingerprint,error=NULL,failed_source=NULL,last_attempt=NULL",params![host.host_id,generation,host.configuration_fingerprint]))?;
+            let host_fp = host.configuration_fingerprint.as_deref().unwrap_or("");
+            db(tx.execute("INSERT INTO fleet_hosts(host,generation,fingerprint) VALUES(?1,?2,?3) ON CONFLICT(host) DO UPDATE SET generation=excluded.generation,fingerprint=excluded.fingerprint,error=NULL,failed_source=NULL,last_attempt=NULL",params![host.host_id,generation,host_fp]))?;
         }
         db(tx.execute("DELETE FROM fleet_hosts WHERE generation<>?1", [generation]))?;
         db(tx.commit())?;
@@ -136,7 +137,7 @@ impl Store {
             host: host.into(),
             generation,
             serial,
-            fingerprint,
+            fingerprint: (!fingerprint.is_empty()).then_some(fingerprint),
         })
     }
     pub fn accept(
@@ -147,7 +148,10 @@ impl Store {
     ) -> Result<()> {
         validate_snapshot(snapshot)?;
         if snapshot.host_id != attempt.host
-            || snapshot.configuration_fingerprint != attempt.fingerprint
+            || attempt
+                .fingerprint
+                .as_deref()
+                .is_some_and(|expected| snapshot.configuration_fingerprint != expected)
         {
             return Err(Error("fleet_snapshot_identity_mismatch"));
         }
@@ -220,7 +224,9 @@ impl Store {
             let included = success_generation == Some(generation)
                 && snapshot.as_ref().is_some_and(|s| {
                     s.host_id == h.host_id
-                        && s.configuration_fingerprint == h.configuration_fingerprint
+                        && h.configuration_fingerprint
+                            .as_deref()
+                            .is_none_or(|expected| s.configuration_fingerprint == expected)
                 });
             let age = received
                 .as_ref()

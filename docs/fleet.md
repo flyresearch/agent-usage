@@ -45,10 +45,7 @@ paths are quoted literally, without HOME or shell-variable expansion.
 }
 ```
 
-Replace every zero fingerprint with the exact `configuration_fingerprint` from
-that host's successful full `collect` snapshot. It pins the source configuration,
-not the binary version. Change the pin explicitly when source configuration
-changes. `cache` may be null. Windows SSH invocation supports `shell=powershell`,
+`configuration_fingerprint` on each host is optional. Omit it when each host manages its own source configuration independently (the coordinator still verifies `host_id` and store generation/attempt serials), or set it to the exact `configuration_fingerprint` from `agent-usage config-id` to pin that host's source configuration. `cache` may be null. Windows SSH invocation supports `shell=powershell`,
 with a UTF-16LE encoded command to avoid outer-shell interpretation; native
 Windows GNU execution and the PowerShell SSH transport have been qualified. POSIX path quoting is exercised against
 an actual shell with spaces, quotes and metacharacters.
