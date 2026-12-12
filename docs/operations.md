@@ -27,9 +27,10 @@ old-generation snapshots from current totals until matching collection succeeds.
 ## Store compatibility
 
 The app-owned fleet store has SQLite `application_id=0x41555347`. Store schema 2
-adds optional failed-source metadata. Opening for refresh upgrades schemas 0/1
-transactionally while retaining snapshots. Read-only reporting can read schema
-1 without migrating it. Future unsupported schema versions are rejected.
+adds optional failed-source metadata. Schema 3 drops the per-host `fingerprint`
+pin column. Opening for refresh upgrades schemas 0-2 transactionally while
+retaining snapshots. Read-only reporting can read schemas 1-3 without migrating
+them. Future unsupported schema versions are rejected.
 Source databases are separate: this migration never applies to agent databases.
 
 The JSON fleet envelope remains schema 1; `failed_source_id` is additive and
@@ -46,8 +47,8 @@ source status and completeness retain their existing meaning.
    agent databases for this procedure.
 3. Restore a previously qualified app and its paired private state backup to
    their original local locations. Keep the newer state separately until the
-   rollback is verified. An older collector that cannot open schema 2 needs its
-   paired schema-1 backup, not an attempted in-place schema downgrade.
+   rollback is verified. An older collector that cannot open the current schema needs
+   its paired older-schema backup, not an attempted in-place schema downgrade.
 4. Open the restored app and check host identities, last-success times and known
    totals before refreshing. A read-only report with the older bundled collector
    and its paired backup has been exercised successfully.

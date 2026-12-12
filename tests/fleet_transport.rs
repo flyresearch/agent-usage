@@ -9,7 +9,6 @@ use std::{fs, path::Path, time::Duration};
 fn host(executable: &Path, config: &Path) -> HostConfig {
     HostConfig {
         host_id: "fixture".into(),
-        configuration_fingerprint: Some(hash(b"fixture")),
         transport: Transport::Local {
             executable: executable.to_string_lossy().into(),
             config: config.to_string_lossy().into(),
@@ -43,18 +42,9 @@ fn actual_collector_invocation_returns_valid_snapshot_and_checks_identity() {
     let bytes = serde_json::to_vec(&cfg).unwrap();
     fs::write(&path, &bytes).unwrap();
     let mut h = host(&support::binary(), &path);
-    h.configuration_fingerprint = Some(hash(&bytes));
     let s = collect_host(&h, Duration::from_secs(10)).unwrap();
     assert_eq!(s.totals.total().unwrap(), 0);
-    h.configuration_fingerprint = None;
-    assert_eq!(
-        collect_host(&h, Duration::from_secs(10))
-            .unwrap()
-            .totals
-            .total()
-            .unwrap(),
-        0
-    );
+    assert_eq!(s.configuration_fingerprint, hash(&bytes));
     h.host_id = "wrong".into();
     assert_eq!(
         collect_host(&h, Duration::from_secs(10)).unwrap_err().0,

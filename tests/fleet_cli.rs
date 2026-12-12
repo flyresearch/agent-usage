@@ -27,7 +27,6 @@ fn setup(root: &Path, id: &str) -> (HostConfig, PathBuf) {
     (
         HostConfig {
             host_id: id.into(),
-            configuration_fingerprint: Some(hash(&bytes)),
             transport: Transport::Local {
                 executable: support::binary().to_string_lossy().into_owned(),
                 config: path.to_str().unwrap().into(),

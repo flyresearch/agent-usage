@@ -10,7 +10,6 @@ pub struct Attempt {
     host: String,
     generation: i64,
     serial: i64,
-    fingerprint: Option<String>,
 }
 type StoredHost = (
     Option<String>,
@@ -32,7 +31,7 @@ impl Store {
             return Err(Error("not_fleet_store"));
         }
         let schema: i64 = db(conn.query_row("PRAGMA user_version", [], |r| r.get(0)))?;
-        if schema > 2 {
+        if schema > 3 {
             return Err(Error("unsupported_fleet_store_schema"));
         }
         let has_failed_source: bool = db(conn.query_row(
@@ -64,11 +63,11 @@ impl Store {
             return Err(Error("not_fleet_store"));
         }
         let schema: i64 = db(conn.query_row("PRAGMA user_version", [], |r| r.get(0)))?;
-        if schema > 2 {
+        if schema > 3 {
             return Err(Error("unsupported_fleet_store_schema"));
         }
         let tx = db(conn.transaction_with_behavior(TransactionBehavior::Immediate))?;
-        db(tx.execute_batch("PRAGMA trusted_schema=OFF;PRAGMA foreign_keys=ON;CREATE TABLE IF NOT EXISTS fleet_meta(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,configuration TEXT NOT NULL);CREATE TABLE IF NOT EXISTS fleet_hosts(host TEXT PRIMARY KEY,generation INTEGER NOT NULL,fingerprint TEXT NOT NULL,attempt INTEGER NOT NULL DEFAULT 0,last_attempt TEXT,error TEXT,snapshot TEXT,success_generation INTEGER,received TEXT);PRAGMA application_id=1096110919;"))?;
+        db(tx.execute_batch("PRAGMA trusted_schema=OFF;PRAGMA foreign_keys=ON;CREATE TABLE IF NOT EXISTS fleet_meta(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,configuration TEXT NOT NULL);CREATE TABLE IF NOT EXISTS fleet_hosts(host TEXT PRIMARY KEY,generation INTEGER NOT NULL,attempt INTEGER NOT NULL DEFAULT 0,last_attempt TEXT,error TEXT,snapshot TEXT,success_generation INTEGER,received TEXT);PRAGMA application_id=1096110919;"))?;
         let has_failed_source: bool = db(tx.query_row(
             "SELECT count(*)>0 FROM pragma_table_info('fleet_hosts') WHERE name='failed_source'",
             [],
@@ -77,7 +76,17 @@ impl Store {
         if !has_failed_source {
             db(tx.execute_batch("ALTER TABLE fleet_hosts ADD COLUMN failed_source TEXT"))?;
         }
-        db(tx.execute_batch("PRAGMA user_version=2"))?;
+        // Schema 3 drops the per-host configuration pin: each host owns its
+        // collector configuration, so the coordinator no longer stores a copy.
+        let has_fingerprint: bool = db(tx.query_row(
+            "SELECT count(*)>0 FROM pragma_table_info('fleet_hosts') WHERE name='fingerprint'",
+            [],
+            |r| r.get(0),
+        ))?;
+        if has_fingerprint {
+            db(tx.execute_batch("ALTER TABLE fleet_hosts DROP COLUMN fingerprint"))?;
+        }
+        db(tx.execute_batch("PRAGMA user_version=3"))?;
         db(tx.commit())?;
         db(conn.execute_batch("PRAGMA journal_mode=WAL;PRAGMA synchronous=NORMAL;"))?;
         Ok(Self {
@@ -109,8 +118,7 @@ impl Store {
         })?;
         db(tx.execute("INSERT INTO fleet_meta VALUES(1,?1,?2) ON CONFLICT(id) DO UPDATE SET generation=excluded.generation,configuration=excluded.configuration",params![generation,fingerprint]))?;
         for host in &config.hosts {
-            let host_fp = host.configuration_fingerprint.as_deref().unwrap_or("");
-            db(tx.execute("INSERT INTO fleet_hosts(host,generation,fingerprint) VALUES(?1,?2,?3) ON CONFLICT(host) DO UPDATE SET generation=excluded.generation,fingerprint=excluded.fingerprint,error=NULL,failed_source=NULL,last_attempt=NULL",params![host.host_id,generation,host_fp]))?;
+            db(tx.execute("INSERT INTO fleet_hosts(host,generation) VALUES(?1,?2) ON CONFLICT(host) DO UPDATE SET generation=excluded.generation,error=NULL,failed_source=NULL,last_attempt=NULL",params![host.host_id,generation]))?;
         }
         db(tx.execute("DELETE FROM fleet_hosts WHERE generation<>?1", [generation]))?;
         db(tx.commit())?;
@@ -120,14 +128,14 @@ impl Store {
         let tx = db(self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate))?;
-        let current: Option<(i64, String)> = db(tx
+        let current: Option<i64> = db(tx
             .query_row(
-                "SELECT attempt,fingerprint FROM fleet_hosts WHERE host=?1 AND generation=?2",
+                "SELECT attempt FROM fleet_hosts WHERE host=?1 AND generation=?2",
                 params![host, generation],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| r.get(0),
             )
             .optional())?;
-        let (serial, fingerprint) = current.ok_or(Error("fleet_configuration_changed"))?;
+        let serial = current.ok_or(Error("fleet_configuration_changed"))?;
         let serial = serial
             .checked_add(1)
             .ok_or(Error("fleet_attempt_overflow"))?;
@@ -137,7 +145,6 @@ impl Store {
             host: host.into(),
             generation,
             serial,
-            fingerprint: (!fingerprint.is_empty()).then_some(fingerprint),
         })
     }
     pub fn accept(
@@ -147,12 +154,7 @@ impl Store {
         now: DateTime<Utc>,
     ) -> Result<()> {
         validate_snapshot(snapshot)?;
-        if snapshot.host_id != attempt.host
-            || attempt
-                .fingerprint
-                .as_deref()
-                .is_some_and(|expected| snapshot.configuration_fingerprint != expected)
-        {
+        if snapshot.host_id != attempt.host {
             return Err(Error("fleet_snapshot_identity_mismatch"));
         }
         let json = serde_json::to_string(snapshot).map_err(|_| Error("invalid_snapshot"))?;
@@ -222,12 +224,7 @@ impl Store {
                 validate_snapshot(s)?;
             }
             let included = success_generation == Some(generation)
-                && snapshot.as_ref().is_some_and(|s| {
-                    s.host_id == h.host_id
-                        && h.configuration_fingerprint
-                            .as_deref()
-                            .is_none_or(|expected| s.configuration_fingerprint == expected)
-                });
+                && snapshot.as_ref().is_some_and(|s| s.host_id == h.host_id);
             let age = received
                 .as_ref()
                 .map(|t| {

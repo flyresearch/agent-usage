@@ -21,7 +21,6 @@ paths are quoted literally, without HOME or shell-variable expansion.
   "hosts": [
     {
       "host_id": "local-one",
-      "configuration_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": {
         "kind": "local",
         "executable": "/opt/agent-usage/bin/agent-usage",
@@ -31,7 +30,6 @@ paths are quoted literally, without HOME or shell-variable expansion.
     },
     {
       "host_id": "remote-one",
-      "configuration_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
       "transport": {
         "kind": "ssh",
         "destination": "operator@synthetic-host",
@@ -45,7 +43,13 @@ paths are quoted literally, without HOME or shell-variable expansion.
 }
 ```
 
-`configuration_fingerprint` on each host is optional. Omit it when each host manages its own source configuration independently (the coordinator still verifies `host_id` and store generation/attempt serials), or set it to the exact `configuration_fingerprint` from `agent-usage config-id` to pin that host's source configuration. `cache` may be null. Windows SSH invocation supports `shell=powershell`,
+Each host owns its collector source configuration; the fleet configuration does
+not copy or pin it. The coordinator accepts a snapshot when its `host_id` matches
+and the store generation/attempt serials are current. A host's collector config
+can be edited at any time (aliases, sources, model-name policy) without touching
+the fleet configuration; the snapshot's own `configuration_fingerprint` records
+which config produced it. `configuration_fingerprint` is not a fleet host field
+and is rejected there. `cache` may be null. Windows SSH invocation supports `shell=powershell`,
 with a UTF-16LE encoded command to avoid outer-shell interpretation; native
 Windows GNU execution and the PowerShell SSH transport have been qualified. POSIX path quoting is exercised against
 an actual shell with spaces, quotes and metacharacters.

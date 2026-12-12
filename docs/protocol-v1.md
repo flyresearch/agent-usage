@@ -92,7 +92,7 @@ Rows optionally include `interval: {start, end}` (RFC3339 or null bounds), `usag
 
 Parser p2b-4 caches retain Claude provisional/terminal usage stage for reconciliation across files and warm scans. Old caches are invalidated. Coverage adds `input_reclassifications` and `deduplicated_symlink_files`; unresolved provisional records contribute to `unclassified_usage_records` and not known totals. See [the accounting refinements](data-contract.md#observed-streaming-refinements-p2b-4).
 
-Failure envelopes may include a controlled `source_id`; null means the error is not attributable to a source. Fleet hosts optionally include `failed_source_id` alongside `error`. The app-owned SQLite store uses schema 2 for this metadata; source DB schemas and JSON envelope version are unchanged. See [operation and rollback semantics](operations.md).
+Failure envelopes may include a controlled `source_id`; null means the error is not attributable to a source. Fleet hosts optionally include `failed_source_id` alongside `error`. The app-owned SQLite store added this metadata in schema 2 (schema 3 removes per-host config pins); source DB schemas and JSON envelope version are unchanged. See [operation and rollback semantics](operations.md).
 
 `config-id --config PRIVATE_CONFIG` returns a schema-1 `configuration_identity`
 with host ID and the same canonical configuration fingerprint used by collect.

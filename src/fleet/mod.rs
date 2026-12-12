@@ -28,8 +28,6 @@ const DEFAULT_CONCURRENCY: usize = 4;
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
     pub host_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub configuration_fingerprint: Option<String>,
     pub transport: Transport,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,12 +70,7 @@ impl FleetConfig {
         }
         let mut ids = BTreeSet::new();
         for h in &self.hosts {
-            if !label(&h.host_id)
-                || !ids.insert(&h.host_id)
-                || h.configuration_fingerprint
-                    .as_deref()
-                    .is_some_and(|f| !fingerprint(f))
-            {
+            if !label(&h.host_id) || !ids.insert(&h.host_id) {
                 return Err(Error("invalid_fleet_host"));
             }
             let (exe, cfg, cache) = match &h.transport {

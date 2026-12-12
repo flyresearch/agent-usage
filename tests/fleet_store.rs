@@ -9,7 +9,6 @@ fn now() -> chrono::DateTime<Utc> {
 fn host(id: &str) -> HostConfig {
     HostConfig {
         host_id: id.into(),
-        configuration_fingerprint: Some(hash(id.as_bytes())),
         transport: Transport::Local {
             executable: std::env::temp_dir()
                 .join("synthetic-collector")
@@ -118,11 +117,10 @@ fn identity_invalid_payload_and_overflow_do_not_destroy_last_good() {
     let a = s.begin("one", g, now()).unwrap();
     s.accept(&a, &snapshot("one", 10), now()).unwrap();
     assert!(s.accept(&a, &snapshot("other", 100), now()).is_err());
-    for field in ["incomplete", "fingerprint", "total", "source", "cost"] {
+    for field in ["incomplete", "total", "source", "cost"] {
         let mut bad = snapshot("one", 100);
         match field {
             "incomplete" => bad.complete = false,
-            "fingerprint" => bad.configuration_fingerprint = hash(b"changed"),
             "total" => bad.totals.input = 101,
             "source" => bad.sources.push(bad.sources[0].clone()),
             _ => bad.cost = Some("not-a-cost".into()),
@@ -214,11 +212,10 @@ fn schema_one_readonly_and_upgrade_keep_last_good_and_scope_failure_details() {
         .is_none());
 }
 #[test]
-fn optional_host_fingerprint_accepts_remote_config_changes_but_still_checks_host_id() {
+fn host_collector_config_changes_are_accepted_but_host_id_is_checked() {
     let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("fleet.sqlite");
-    let mut cfg = config(&["a"]);
-    cfg.hosts[0].configuration_fingerprint = None;
+    let cfg = config(&["a"]);
     let mut store = Store::open(&db).unwrap();
     let g = store.activate(&cfg).unwrap();
     let attempt = store.begin("a", g, now()).unwrap();
@@ -237,4 +234,44 @@ fn optional_host_fingerprint_accepts_remote_config_changes_but_still_checks_host
     );
     wrong_host.host_id = "a".into();
     assert!(store.accept(&attempt2, &wrong_host, now()).is_ok());
+}
+#[test]
+fn schema_two_store_with_host_pins_migrates_and_keeps_last_good() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("fleet.db");
+    let cfg = config(&["one"]);
+    let json = serde_json::to_string(&snapshot("one", 10)).unwrap();
+    let configuration = cfg.fingerprint().unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("CREATE TABLE fleet_meta(id INTEGER PRIMARY KEY CHECK(id=1),generation INTEGER NOT NULL,configuration TEXT NOT NULL);CREATE TABLE fleet_hosts(host TEXT PRIMARY KEY,generation INTEGER NOT NULL,fingerprint TEXT NOT NULL,attempt INTEGER NOT NULL DEFAULT 0,last_attempt TEXT,error TEXT,snapshot TEXT,success_generation INTEGER,received TEXT,failed_source TEXT);PRAGMA application_id=1096110919;PRAGMA user_version=2;").unwrap();
+    db.execute("INSERT INTO fleet_meta VALUES(1,1,?1)", [&configuration])
+        .unwrap();
+    db.execute(
+        "INSERT INTO fleet_hosts(host,generation,fingerprint,attempt,snapshot,success_generation,received,error) VALUES('one',1,?1,1,?2,1,?3,'fleet_snapshot_identity_mismatch')",
+        rusqlite::params![hash(b"stale-pin"), json, now().to_rfc3339()],
+    )
+    .unwrap();
+    drop(db);
+    let mut store = Store::open(&path).unwrap();
+    let db = rusqlite::Connection::open(&path).unwrap();
+    let version: i64 = db
+        .query_row("PRAGMA user_version", [], |r| r.get(0))
+        .unwrap();
+    let pinned: bool = db
+        .query_row(
+            "SELECT count(*)>0 FROM pragma_table_info('fleet_hosts') WHERE name='fingerprint'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!((version, pinned), (3, false));
+    assert_eq!(store.report(&cfg, now()).unwrap().totals.unwrap().input, 10);
+    let g = store.activate(&cfg).unwrap();
+    let a = store.begin("one", g, now()).unwrap();
+    let mut s = snapshot("one", 20);
+    s.configuration_fingerprint = hash(b"edited-collector-config");
+    store.accept(&a, &s, now()).unwrap();
+    let r = store.report(&cfg, now()).unwrap();
+    assert_eq!(r.hosts[0].state, "fresh");
+    assert_eq!(r.totals.unwrap().input, 20);
 }
