@@ -186,7 +186,9 @@ fn canonical(a: [u64; 5]) -> Result<Tokens> {
 }
 /// Claude usage fields that carry no extra tokens when they hold the values
 /// observed so far. Any other value stays a visible coverage gap: a non-standard
-/// speed, region or fallback credit can change billing, and iterations that do
+/// speed, region or fallback credit can change billing (data-residency docs:
+/// only `us` carries a 1.1x multiplier; `global` and the response-only
+/// `not_available` are standard), and iterations that do
 /// not add up to the top-level usage would mean the parent buckets are partial.
 /// `thinking_tokens` is an explicit reasoning subset of output and is split out.
 fn claude_usage_metadata(u: &Value, tokens: &mut Tokens, cov: &mut Coverage) -> Result<()> {
@@ -197,7 +199,7 @@ fn claude_usage_metadata(u: &Value, tokens: &mut Tokens, cov: &mut Coverage) -> 
     };
     for (key, ok) in [
         ("speed", &["standard"][..]),
-        ("inference_geo", &["global", ""][..]),
+        ("inference_geo", &["global", "not_available", ""][..]),
         ("fallback_credit", &[][..]),
     ] {
         if !is(key, ok) {

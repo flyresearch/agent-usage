@@ -1075,7 +1075,9 @@ fn claude_standard_metadata_is_known_and_thinking_is_split_into_reasoning() {
     let t = sum(&p);
     assert_eq!((t.output, t.reasoning, t.total().unwrap()), (45, 30, 205));
     let p = parse(
-        &[claude_with(json!({"inference_geo":"","iterations":[]}))],
+        &[claude_with(
+            json!({"inference_geo":"not_available","iterations":[]}),
+        )],
         "claude-jsonl",
     )
     .unwrap();
