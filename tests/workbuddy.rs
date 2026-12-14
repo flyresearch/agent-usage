@@ -403,6 +403,7 @@ fn nonassistant_records_do_not_create_unmetered_gaps() {
             "providerData":{"finishReason":"stop","skipRun":false}}),
         json!({"type":"context-usage","contextTokens":5000,
             "usageByCategory":{"systemPrompt":1000,"conversation":4000}}),
+        json!({"type":"turn-metrics","durationMs":18164,"tokenDelta":356716}),
     ])
     .unwrap();
     assert!(p.records.is_empty());

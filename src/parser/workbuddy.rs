@@ -70,11 +70,12 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
                     | "session-meta"
                     | "ai-title"
                     | "custom-title"
-                    // Turn-end status and context-window occupancy snapshots;
-                    // neither is a metered call, and context tokens repeat
-                    // input already billed by the response records.
+                    // Turn-end status, context-window occupancy, and turn-metrics
+                    // summaries; none is a metered call, and their token totals
+                    // repeat input/output already billed by the response records.
                     | "acp-terminal-state"
                     | "context-usage"
+                    | "turn-metrics"
             ) {
                 // A new metadata type must not stop collection, but anything
                 // that could carry tokens stays fail-closed until reviewed.
