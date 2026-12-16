@@ -1,6 +1,6 @@
 # 本地配置与使用
 
-当前为 experimental 单机 Codex/Claude CLI。每个使用者都需要建立自己的配置；仓库不包含来源日志、可直接使用的实机配置或预生成快照。
+本页介绍实验版 CLI 的单机采集。多机调度和最近成功快照的保存方式见 [Fleet 指南](fleet.md)。每个使用者都需要建立自己的配置；仓库不包含来源日志、可直接使用的实机配置或预生成快照。
 
 ## 构建与配置
 
@@ -16,7 +16,16 @@
 
 支持 XDG_CONFIG_HOME/XDG_DATA_HOME，也可通过 AGENT_USAGE_CONFIG、AGENT_USAGE_STATE_DIR 指定位置。目录须已存在，且配置、缓存、快照所在目录需要允许创建锁标记文件。
 
-配置示例中的路径是占位符，必须替换为自己明确授权读取的绝对目录，不会展开 ~ 或环境变量：
+运行 `./target/release/agent-usage discover` 可以只读检查本机标准位置。用 `--home PRIVATE_ABSOLUTE_HOME` 指定检查目录时不会合并环境变量中的候选目录。输出含本机路径，请留在本机。审核后将需要的来源写入私有配置，`collect` 只读取显式列出的来源。
+
+| 适配器 | `paths` 中每一项的类型 |
+|---|---|
+| `codex-jsonl`、`openclaw-codex-jsonl` | 递归读取目录中的 `.jsonl` 和 `.jsonl.zst`，两者须使用独立目录 |
+| `claude-jsonl`、[`workbuddy-jsonl`](workbuddy-adapter.md) | 递归读取目录中的 `.jsonl` |
+| [`agy-sqlite`](agy-adapter.md) | 数据库文件，或只检查直接子文件的目录（`.db`、`.sqlite`） |
+| [`hermes-sqlite`](hermes-adapter.md)、[`openclaw-sqlite`](openclaw-adapter.md) | 数据库文件，逐个列出 |
+
+将示例占位符换成已授权的绝对路径。配置文件内不会展开 `~` 或环境变量。
 
 ```json
 {
@@ -36,14 +45,14 @@ model_aliases 的键是本地来源中的模型名，值是允许导出的标签
 
 如需显式控制，可配置 `model_name_policy`：`mode` 支持 `passthrough`（`sources` 为空表示全部来源直出，或映射各 `source_id` 到 `[]`）、`pattern`（按前缀+数字规则匹配）或 `explicit`（仅允许 `model_aliases`）。细节见 [自动模型名称设计](automatic-model-names-design.md)。
 
-这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。标准模型名符合标签限制时可原样映射；含 `/`、`:` 等字符时显式选择可读别名。多机配置修改后须同步更新 fleet 中对应的配置指纹，再重新采集；不要直接篡改保存的快照。
+这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。标准模型名符合标签限制时可原样映射；含 `/`、`:` 等字符时显式选择可读别名。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
 
 ## 使用
 
     ./scripts/usage.sh refresh
     ./scripts/usage.sh report
 
-refresh 读取配置并采集，成功后原子替换快照；report 仅汇总已保存快照，不扫描来源。刷新失败后 report 仍可能显示旧结果，请检查 generated_at 和刷新退出码。共享配置或状态目录的 refresh 会立即返回 collection_busy，等当前采集结束后重试即可；report 无需等待。
+refresh 读取配置并采集，成功后原子替换快照；report 仅汇总已保存快照，不扫描来源。刷新失败后 report 仍可能显示旧结果，请检查 generated_at 和刷新退出码。与进行中的采集共享配置或状态目录时，另一次 refresh 会立即返回 collection_busy，等当前采集结束后重试即可；report 无需等待。
 
 也可直接指定所有文件：
 
@@ -66,8 +75,9 @@ complete=true 表示本轮来源读取/解析成功。coverage_complete=false �
 
 ## 限制
 
-已在 macOS arm64/x86_64、Linux aarch64 与 Windows x86_64 GNU 原生验证；Linux x86_64 等其他平台尚未实机验证。`codex-jsonl` 与 `openclaw-codex-jsonl` 支持流式读取 `.jsonl.zst` 压缩 rollout；初始化配置时可先运行只读命令 `agent-usage discover` 查看本机候选路径。变化文件整文件重读；未变文件免重读，未变缓存不重写。删除源日志会降低下一次成功快照的总量。缓存与快照各自原子替换，不是跨文件事务或永久账本。
+已验证的平台与范围见[验证记录](minimal-validation.md)。变更的 JSONL 文件整份重读，删除来源日志可能降低下一次成功快照的总量。agy 和 Hermes 只在符合[静止库条件](protocol-v1.md#agy-sqlite-来源)时复用缓存。OpenClaw SQLite 每轮查询。缓存和快照分别原子替换，未提供永久账本。
 
+共享同一份缓存的入口应使用相同解析器版本和配置指纹。升级后若每次都像首次扫描一样慢，请按[多中心检查步骤](operations.md#shared-caches)排查。
 
 ## 并发与配置变更
 
@@ -78,11 +88,3 @@ CLI 在配置、缓存和快照目录中使用固定的空文件 .agent-usage.lo
 CLI 获锁后和发布前会重新读取配置，语义变化、删除或损坏返回 configuration_changed，保留旧快照；仅空白/键顺序变化不会失败。这是边界复核，不是配置编辑器与快照之间的原子事务，仍应避免在采集过程中修改配置。发生晚期配置变化时，可重建的缓存可能已更新，但不会发布旧配置的快照。
 
 配置/状态目录不能放在来源日志目录内；锁文件不能是 symlink、目录或含内容的现有文件。collection_busy、lock_open_failed 等错误不会泄露实际路径或秘密。
-
-Hermes databases use `adapter: "hermes-sqlite"` and explicit database file paths.
-See [Hermes accounting and interval coverage](hermes-adapter.md); directory roots
-are not supported for this adapter. Keep this configuration outside the checkout.
-
-OpenClaw uses paired explicit `openclaw-sqlite` database files and
-`openclaw-codex-jsonl` dedicated session directories. Keep the dedicated path
-out of ordinary Codex sources. [Attribution and limitations](openclaw-adapter.md).

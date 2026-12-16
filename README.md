@@ -4,11 +4,11 @@
 
 Read explicitly configured JSONL directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-This is an early collector and fleet CLI, exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI uses parser `p2b-20`, snapshot schema 1 and fleet store schema 3. It has been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
-Requires Rust/Cargo 1.91 or newer; development checks use Rust 1.91.1.
+Requires Rust/Cargo 1.91 or newer. The [CI workflow](.github/workflows/ci.yml) pins Rust 1.91.1.
 
 ```sh
 cargo build --release --locked
@@ -39,7 +39,21 @@ A failed collection leaves the saved snapshot unchanged. stdout contains JSON on
 - `complete=true` means configured sources were read successfully. It does **not** imply `coverage_complete=true` or complete historical billing.
 - Deleted source files disappear from the next successful snapshot. This is not a permanent ledger.
 
-The working tree includes on-demand [fleet collection and last-good storage](docs/fleet.md). Native UI fleet integration and background scheduling remain in development. Changed files are reparsed; unchanged files use the local cache.
+## Fleet and cache behavior
+
+[Configure a fleet](docs/fleet.md) to collect on demand over local processes or SSH.
+The coordinator runs up to four collectors by default and stores the last successful
+snapshot for each host. A separate native macOS app can schedule refreshes.
+Use `fleet-report` to check freshness without launching collectors.
+
+Unchanged JSONL files reuse cached projections. Modified files are parsed in full.
+agy and Hermes may reuse quiescent database projections. SQLite companion
+files and the OpenClaw SQLite adapter require fresh reads. When multiple coordinators share a cache, [check every executable
+path](docs/operations.md#shared-caches) during upgrades to prevent repeated cold scans.
+
+By default, valid model IDs may appear in snapshots. Use
+[`model_name_policy`](docs/automatic-model-names-design.md) with mode `explicit`
+for an alias-only allowlist. agy display names always require explicit aliases.
 
 ## Development
 
@@ -51,7 +65,13 @@ cargo fmt --check
 
 Tests use synthetic data and exercise the actual parser, collector, and CLI.
 
-[Setup](docs/minimal-usage.md) · [Protocol](docs/protocol-v1.md) · [Data contract](docs/data-contract.md) · [agy SQLite](docs/agy-adapter.md) · [Hermes SQLite](docs/hermes-adapter.md) · [OpenClaw](docs/openclaw-adapter.md) · [WorkBuddy](docs/workbuddy-adapter.md) · [Recent activity](docs/recent-activity.md) · [Validation](docs/minimal-validation.md) · [Roadmap](docs/development-plan.md) · [Automatic pricing proposal](docs/automatic-pricing-design.md) · [Raw archive design](docs/raw-archive-design.md) · [Contributor handoff](docs/handoff.md)
+## Documentation
+
+- **Get started** · [Local setup](docs/minimal-usage.md) · [Fleet configuration](docs/fleet.md) · [Operations and rollback](docs/operations.md)
+- **Interpret results** · [Protocol](docs/protocol-v1.md) · [Data contract](docs/data-contract.md) · [Model policy](docs/automatic-model-names-design.md) · [Recent activity](docs/recent-activity.md)
+- **Inspect adapters** · [Codex responses](docs/codex-response-usage.md) · [Codex forks](docs/codex-fork-usage.md) · [Claude streaming](docs/data-contract.md#observed-streaming-refinements-p2b-4) · [agy](docs/agy-adapter.md) · [Hermes](docs/hermes-adapter.md) · [OpenClaw](docs/openclaw-adapter.md) · [WorkBuddy](docs/workbuddy-adapter.md)
+- **Develop and verify** · [Validation](docs/minimal-validation.md) · [Evidence map](docs/validation-matrix.md) · [Roadmap](docs/development-plan.md) · [Contributor handoff](docs/handoff.md)
+- **Related work** · [Pricing catalog rollout](docs/automatic-pricing-design.md) · [Raw archive proposal](docs/raw-archive-design.md)
 
 ## License and provenance
 

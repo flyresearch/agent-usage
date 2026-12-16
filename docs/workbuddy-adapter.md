@@ -1,8 +1,7 @@
 # WorkBuddy JSONL adapter
 
 `workbuddy-jsonl` projects per-call `providerData.usage` from explicitly configured
-project transcript directories. It emits agent `workbuddy`, uses parser p2b-8,
-and does not read credentials, the WorkBuddy database, trace logs or online
+project transcript directories. It emits agent `workbuddy` and does not read credentials, the WorkBuddy database, trace logs or online
 billing. Configure one source containing all intended transcript roots to dedup
 copied calls across those roots. Separate source IDs remain independent.
 
@@ -10,9 +9,8 @@ copied calls across those roots. Separate source IDs remain independent.
 {"id":"workbuddy-main","adapter":"workbuddy-jsonl","paths":["REPLACE_WITH_PRIVATE_PROJECTS_DIRECTORY"]}
 ```
 
-Paths must be absolute in the private configuration. No HOME discovery runs.
-Nested subagent JSONL files use the same parser. Models require explicit private
-`model_aliases`, as with the other adapters; unrecognized models remain unknown.
+Paths must be absolute in the private configuration. Collection uses explicit paths.
+Nested subagent JSONL files use the same parser. The [model policy](automatic-model-names-design.md) applies to `providerData.model`. Explicit aliases have priority. Valid IDs pass through by default.
 
 ## Supported accounting
 
@@ -20,7 +18,11 @@ Nested subagent JSONL files use the same parser. Models require explicit private
 - `acp-terminal-state` (turn-end status) and `context-usage` (context-window
   occupancy snapshot) records do not count as calls; `contextTokens` repeats
   input already reported by metered records and is never added to totals.
-- Any other record type without usage is skipped and counted in
+- `turn-metrics` summaries without per-call usage are excluded. Their totals
+  repeat response counters. An incomplete message with `skipRun=true`, an
+  error object and no provider message ID, model or usage increments
+  `failed_call_records` and leaves coverage incomplete.
+- An unrecognized record type without usage-like keys is skipped and counted in
   `unknown_type_records`, so `coverage_complete` stays false until the type is
   reviewed. If any object key at any depth contains `usage` or `token`
   (case-insensitive), the record fails with `unsupported_record_shape` instead.
@@ -46,7 +48,8 @@ Nested subagent JSONL files use the same parser. Models require explicit private
 - Older assistant messages containing only `input_tokens`, `output_tokens`, and
   `total_tokens` without raw usage or a provider message ID are validated but
   excluded from token totals: their cache breakdown and call identity are unknown.
-  They count as unclassified usage, so coverage remains partial.
+  The aggregate and preceding unnamed fragments of that turn count as one
+  unclassified unit. Coverage remains partial.
 - Nonzero `cache_creation_input_tokens` or `prompt_cache_write_tokens` fail with
   `unsupported_cache_write`; positive-write semantics are not yet qualified.
   Missing write fields also fail with `unsupported_cache_write`; unknown write
@@ -59,8 +62,8 @@ Nested subagent JSONL files use the same parser. Models require explicit private
 
 Only complete newline-terminated records are parsed. A partial final line is
 retried on a subsequent scan. Existing source locks, stamp checks, caches,
-last-good publication and symlink restrictions apply unchanged. Unknown record
-shapes and unsupported usage fail explicitly; failures never publish zero.
+last-good publication and symlink restrictions apply unchanged. Invalid structures
+and unsupported usage fail explicitly; failures never publish zero.
 
 ## Scope and evidence
 

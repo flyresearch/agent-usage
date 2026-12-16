@@ -4,11 +4,13 @@
 > the target is complete Syrtis replacement; see [development-plan.md](development-plan.md)
 > and its linked UI capability ledger. Older checkpoint versions/test counts below
 > are historical evidence and must not be presented as current qualification.
+> The linkage and startup observations below concern the transition UI. See
+> [current collector checks](minimal-validation.md) and [handoff](handoff.md) for later work.
 
 Goal: deliver the first usable version, including the native UI. The existing
 Codex/Claude CLI alone does not satisfy this goal.
 
-| Requirement | Evidence required | Current state |
+| Requirement | Evidence required | Evidence at that milestone |
 |---|---|---|
 | Codex and Claude local collection | Actual parsers, boundary fixtures, readonly runtime validation | Implemented; preserve coverage limitations |
 | agy SQLite/protobuf | Actual adapter tests, committed WAL visibility, source-machine comparison | Adapter implemented; arm64 and Intel source-machine independent readonly comparisons plus native WAL tests passed |
@@ -23,7 +25,7 @@ Codex/Claude CLI alone does not satisfy this goal.
 | End-to-end usability | Real local/remote refresh, offline recovery, restart persistence, responsive UI | Four-host refresh, filtering, restart and visible failed-source recovery exercised; user confirmed menu-bar reopening, then native panel inspected |
 | Menu-bar usage experience | Readable usage summary, per-agent/host detail and visible error state with actual interaction checks | Syrtis-style usage popover implemented: today status-item total, period/host/Agent filters, buckets/trend/model/host views and footer actions. Local bundle builds; 20 Swift checks including real collector integration pass. User confirmed actual popover opening, correct layout and working period/Agent/model/host switching; automation cannot target the popover, so those interaction checks are manual |
 | Readable model names | Reviewed private aliases and actual model-list rendering | Removed qualification hash labels from four-host private configuration; updated configuration pins and verified readable names in the native panel; unidentified models remain unknown |
-| Trial operation | Planned multi-host observation window, failure/recovery and rollback evidence | 24-hour state/resource observation running; initial warm/idle checks and paired-backup rollback report passed; full-window audit pending |
+| Trial operation | Planned multi-host observation window, failure/recovery and rollback evidence | 24-hour state/resource observation started; initial warm/idle checks and paired-backup rollback report passed; full-window audit pending |
 
 Private host inventories, addresses, config, source logs, databases, and measured
 usage stay outside the public repository. UI work is kept in a separate local
@@ -37,16 +39,15 @@ only; it cannot mark the goal complete.
 
 ## UI baseline correction
 
-The final UI must adapt the original Syrtis application rather than extend the
-independent transition UI. The original-target fleet bundle is now built and
-running, with original selftests and eight adapter projection checks passing.
+The original-target fleet bundle subsequently replaced the independent
+transition UI in testing, with original selftests and eight adapter projection checks passing.
 Original-popover opening is user-confirmed; its detailed visual/filter checks
 are separate from the earlier transition UI acceptance. The earlier trial must
 not be presented as a full-window qualification of this replacement build.
 
 ## Metered counts and directory pricing checkpoint
 
-All configured collectors now export p2b-5 metered response/API-call counts with
+At the p2b-5 checkpoint, configured collectors exported metered response/API-call counts with
 partial coverage. The original Syrtis graph/model adapter receives those counts
 and estimates from a versioned offline USD catalog. Actual fleet-envelope checks
 prove nonempty counts and estimated amounts, and show unpriced-token coverage

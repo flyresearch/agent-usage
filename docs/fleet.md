@@ -1,8 +1,9 @@
 # On-demand fleet collection
 
-The CLI supports an app-owned SQLite last-good store and at most two concurrent
-collector processes. Local hosts execute the configured collector directly;
-remote hosts use system OpenSSH with BatchMode, strict host-key verification,
+One SQLite store holds the last successful snapshot of each host.
+A worker takes the next host as soon as it finishes. The default is four
+workers, capped at the number of hosts. Local hosts execute the configured
+collector directly. Remote hosts use system OpenSSH with BatchMode, strict host-key verification,
 connect timeout and keepalives. No remote daemon, credential copy or provider
 request is introduced. Existing SSH identities and agent sockets may be used.
 
@@ -16,6 +17,7 @@ paths are quoted literally, without HOME or shell-variable expansion.
 ```json
 {
   "schema_version": 1,
+  "max_concurrency": 4,
   "timeout_seconds": 120,
   "stale_after_seconds": 900,
   "hosts": [
@@ -43,6 +45,15 @@ paths are quoted literally, without HOME or shell-variable expansion.
 }
 ```
 
+| Setting | Default | Accepted range |
+|---|---:|---|
+| `max_concurrency` | 4 | 1–16 workers |
+| `timeout_seconds` | 120 | 1–3600 seconds per invocation |
+| `stale_after_seconds` | 900 | 1–86400 seconds since receipt |
+
+Configure 1–64 hosts with unique IDs. The defaults apply when the settings
+are omitted. The example starts at most two workers because it has two hosts.
+
 Each host owns its collector source configuration; the fleet configuration does
 not copy or pin it. The coordinator accepts a snapshot when its `host_id` matches
 and the store generation/attempt serials are current. A host's collector config
@@ -65,13 +76,13 @@ still returns a report with exit 0; inspect `complete` and host states. A comman
 or storage/configuration failure returns the ordinary error envelope and nonzero
 exit. `fleet-report` opens an existing store read-only, does not invoke collectors
 and does not create missing databases. It requires the currently activated fleet
-configuration. Config files are rechecked before accepting each batch and before
-returning the report; noncooperating editors do not participate in a file-system
-transaction.
+configuration. During sync the coordinator rechecks its fleet configuration
+after locking, on each host result and before returning the report. These
+checks cannot synchronize changes made by noncooperating editors.
 
 ## Snapshot and failure semantics
 
-- Each host has `state`, `included`, `last_success_at`, `last_attempt_at`, `error`
+- Each host has `state`, `included`, `last_success_at`, `last_attempt_at`, `error`,
   an optional `failed_source_id`, and an optional full normalized `snapshot`.
 - `fresh` means a successful receipt within the configured age. Source history
   coverage still comes from the contained snapshot; freshness is not billing
@@ -88,6 +99,13 @@ transaction.
 - Repeated import replaces the host snapshot, never increments it. Different
   hosts add independently. Removing a host excludes it on activation.
 
+The top-level `configuration_fingerprint` identifies the serialized fleet
+configuration, including scheduling settings. Activating a different fingerprint
+starts a new generation for all hosts. Changing only a source configuration on
+a host leaves that generation intact. A failed refresh can therefore retain
+a snapshot from the host's previous source configuration. Check the embedded
+fingerprint when the distinction matters.
+
 Configuration generations and per-host attempt serials fence old successes and
 failures, including A-to-B-to-A config changes. Interrupted attempts remain
 explicit after restart. Source errors and unknown protocol responses cannot
@@ -100,20 +118,13 @@ its existing source-config lock protects subsequent refreshes until it exits.
 Remote collector results are never accepted after the timeout. No broad process
 cleanup is used. The GUI must run orchestration away from its main actor.
 
-## Validation and remaining work
+## Verification
 
-Fourteen synthetic tests exercise the actual store, process runner and CLI:
-replacement/addition, restart/last-good, absent state, config/attempt fencing,
-malformed or mismatched results, clock/staleness, readonly report, unrelated DB
-protection, timeout, literal POSIX quoting and destination option rejection.
-Native four-host collection (local, macOS SSH and Windows PowerShell SSH) has produced one report containing
-all five agent families. A remote collector lock conflict preserved the identical
-last-good snapshot and recovered on the following successful refresh. Private
-configuration, database files and measured usage remain outside the repository.
+Run `fleet-sync` and inspect each host's `state`, `included`, `error`,
+`snapshot.parser_version` and `snapshot.sources[].cache_hits`. Then run
+`fleet-report` with the same configuration and store. A successful CLI exit
+alone does not show that all collectors were updated.
 
-The separate native UI now consumes this envelope, exposes host states and filters,
-and defaults to five-minute auto-refresh. Four-host/native Windows execution has passed; the planned trial window and remaining operational audit are still required.
-
-See [operation, store compatibility and rollback](operations.md) for failed-source
-presentation, per-worker freshness, private trial evidence and the remaining
-observation window.
+The [validation record](minimal-validation.md) separates fixture tests from
+native collection. See [operations](operations.md#shared-caches) for shared
+cache troubleshooting, upgrades, rollback and trial limits.

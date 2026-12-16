@@ -1,6 +1,8 @@
 # Validation status
 
-This is an experimental single-host CLI. Validation demonstrates the implemented contracts, not complete provider billing, every historical format, or every platform.
+The experimental CLI supports single-host and fleet collection. The checks
+below cover the implemented contracts. Historical gaps, unsupported formats
+and unknown models remain visible even after a successful refresh.
 
 ## Reproducible checks
 
@@ -9,19 +11,44 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --check
 cargo build --release --locked
+python3 -B -m unittest discover -s tests -p 'test_trial_audit.py'
 ```
 
-The initial public baseline has 81 synthetic implementation tests. They call the actual Rust parser, collector, and CLI; arithmetic examples alone are not treated as parser acceptance.
+The p2b-20 local macOS x86_64 checkpoint ran 238 passing Rust tests. One
+ignored lock-holder helper is invoked as a subprocess by another test.
+Counts vary by platform. The [CI workflow](../.github/workflows/ci.yml)
+defines a separate hosted matrix. A native run does not establish CI status.
 
-Coverage includes:
+| Contract | Actual implementation tests |
+|---|---|
+| Codex counters, forks, model replays and compaction | [Response tests](../tests/codex_records.rs), [collector](../tests/collector.rs) |
+| Claude streaming, aliases, cache uncertainty and physical files | [Collector](../tests/collector.rs), [naming policy](../tests/model_policy.rs) |
+| Read-only databases, WAL, evidence and attribution | [agy](../tests/agy.rs), [Hermes](../tests/hermes.rs), [OpenClaw](../tests/openclaw.rs) |
+| WorkBuddy per-call usage, legacy data and metadata | [WorkBuddy](../tests/workbuddy.rs) |
+| Time, role and ten-minute activity projections | [Dimensions](../tests/analysis_dimensions.rs), [recent activity](../tests/recent_activity.rs) |
+| Discovery, locking, failed publication and saved reports | [Discovery](../tests/discover.rs), [locking](../tests/locking.rs), [CLI](../tests/cli.rs) |
+| Worker pool, timeouts, store migration, stale results and recovery | [Fleet CLI](../tests/fleet_cli.rs), [transport](../tests/fleet_transport.rs), [store](../tests/fleet_store.rs) |
 
-- Codex cumulative/last selection, response identities, mirror exclusion, compaction estimates, cache-write subsets, and conservative fork boundaries.
-- Claude streaming updates, request identity ambiguity, cache TTL contradictions, and cross-file/cached uncertainty propagation.
-- Missing time, incomplete JSONL tails, malformed records, integer/subset/overflow validation.
-- Multiple directories, overlapping paths, duplicate physical files, cache invalidation, deletion, and unchanged-cache reuse.
-- Atomic snapshot publication, failed collection preserving the old snapshot, output path protection, summary invariants, and controlled exported fields.
+## Native rollout
 
-Native development checks were run on macOS arm64 with Rust/Cargo 1.91.1. Windows and macOS x86_64 remain unqualified. Public CI runs synthetic checks only; a CI pass is not evidence of live provider-format coverage.
+On 2026-12-16, collector revision `da7ae0d` (parser p2b-20) was exercised on
+macOS arm64 and x86_64, Linux aarch64 and Windows x86_64 GNU. The rollout
+compared the previous collector with cold and warm candidate scans using
+isolated caches. Four hosts had identical rows. On three active hosts one
+Codex or Claude row grew alongside new records. No rows disappeared or
+token components decreased. Both observed agy projections agreed.
+
+All seven configured hosts returned fresh snapshots after retrying a lock
+conflict. The persisted report had `complete=true` and
+`coverage_complete=false`. These are observations of the configured sources,
+not independent billing reconciliation or proof that every edge case occurred.
+
+A second coordinator still called an older standalone binary on a shared
+cache. Alternating the two versions reproduced repeated cache misses. After
+aligning the executable, both coordinators retained hits during alternating
+and scheduled refreshes. Both reports showed p2b-20 across the fleet.
+See [shared caches](operations.md#shared-caches). Deployment can change after
+this checkpoint. Keep addresses, paths, logs and raw measurements private.
 
 ## Optional local qualification
 
@@ -36,31 +63,12 @@ python3 scripts/compare-local.py claude-jsonl PRIVATE_CLAUDE_ROOT --limit 12
 
 Read matched, errors, changed, and oracle_unqualified separately. The Python oracle intentionally excludes cases it cannot qualify; an excluded case is not a pass. No paths, session identities, message contents, or raw model names should be exported. Do not upload private qualification output or logs in bug reports.
 
-Cold/warm performance depends on the selected corpus and filesystem. Measure your own environment; this repository does not publish private corpus sizes, usage totals, inventories, or performance traces.
+Cold/warm performance depends on the selected corpus and filesystem. Measure your own environment; this repository keeps private per-host measurements, inventories and performance traces outside Git.
 
 ## Remaining boundaries
 
-Complete upstream tokscale-core execution comparison, broader historical/headless formats, byte-level incremental parsing, remote per-host coordination, native platform qualification, SQLite adapters, and multi-host aggregation remain future work. Recognized unmetered or contradictory fields stay explicit in coverage; read/schema/identity failures are not silently converted to zero.
-
-
-## Local collection serialization
-
-The current working revision adds 15 locking/configuration tests to the 81-test public baseline (96 ordinary tests total on Unix). An ignored helper test is invoked as a real subprocess by the crash-recovery test, not counted as a skipped acceptance scenario.
-
-Tests exercise cross-process contention, shared state across different configs, directory aliases, partial acquisition cleanup, marker validation, readonly reports while locked, OS lock release after termination, and configuration replacement/removal/malformed edits before publication. A test-only FIFO at the actual cache read provides a deterministic process barrier; no test hook is added to the production CLI. Formatting-only config edits are accepted.
-
-Locking uses Rust standard-library File::try_lock with a declared Rust 1.91 minimum. No new dependency or provider initialization is introduced. Validation of the new change is local until it is separately committed/pushed and public CI runs.
-
-
-## SQLite and native UI work in progress
-
-The agy adapter adds 16 synthetic tests to the current collector checks (112
-ordinary tests on the qualified Unix development platform, plus the subprocess
-helper). They exercise readonly transactions and committed/uncommitted WAL using
-the actual bundled SQLite library; see [agy-adapter.md](agy-adapter.md).
-
-The separate offline native UI target has an 8-case standalone Swift check for
-snapshot validation and pre-aggregation filtering. It has also been locally
-built, launched and connected to real collector output. No private measurements
-or screenshots are published here. This is local UI evidence, not completion of
-the full multi-host/five-source goal tracked in [first-release.md](first-release.md).
+Full upstream-engine parity, broader historical formats and byte-level
+incremental parsing remain open. The separate native UI has its own tests.
+Short collection runs cannot qualify the [extended trial](development-plan.md)
+or establish sustained CPU, memory or battery performance. The [evidence
+map](validation-matrix.md) separates completed checks from outstanding work.

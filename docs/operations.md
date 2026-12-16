@@ -1,8 +1,9 @@
 # Local operation, qualification and rollback
 
-The native app and collectors are a local trial build. No hosted service or
-remote daemon is installed. The native app owns five-minute refresh; collectors
-run only when invoked. Closing the dashboard keeps the menu-bar app available.
+The native app and collectors are trial builds. No hosted service or remote
+daemon is installed. The app defaults to a five-minute refresh interval,
+with separate [live metrics](recent-activity.md) settings. Collectors run only
+when invoked. Closing the dashboard keeps the menu-bar app available.
 Use the menu-bar **Quit Agent Usage** action to stop automatic refresh.
 
 ## Failure and freshness
@@ -19,14 +20,49 @@ retries. Unknown/missing sources are not replaced by zero. Removing logs followe
 by a successful scan can reduce known historical usage; this is not a permanent
 ledger.
 
-Freshness uses the center's per-worker completion time. A slow host in the same
-batch cannot renew the receipt time of a result that completed earlier. Hosts
-are not sampled at one global instant. Changing fleet configuration excludes
+Freshness uses the center's per-worker completion time. A slow peer cannot
+renew the receipt time of a result that completed earlier. Hosts
+are not sampled at one global instant. Activating a changed fleet configuration excludes
 old-generation snapshots from current totals until matching collection succeeds.
+A host-local source edit does not change the fleet generation. See the
+[identity and inclusion rules](fleet.md#snapshot-and-failure-semantics).
+
+## Shared caches
+
+One host may be reached through the app bundle, a standalone CLI and SSH
+from another coordinator. A lock prevents simultaneous writes. It cannot
+prevent successive collectors with different parser versions or source
+configuration fingerprints from invalidating each other's cache.
+
+1. Inventory every configured executable, source config and cache path privately.
+   Resolve aliases on the source machine. Compare `config-id --config PRIVATE_CONFIG`
+   for each executable. This checks identity only. Read `parser_version` from
+   a full collection or the embedded host snapshot, not from `config-id`.
+2. Before upgrading, save each distinct executable and its cache, the source and
+   fleet configs, and a consistent backup of each coordinator store. Verify a
+   candidate with a separate cache. For a bundled binary, preserve and verify
+   the signed app as a unit.
+3. Align every entry point sharing a cache. If different versions or source
+   configurations must coexist, give them separate cache files. Directory
+   locks still apply. Stagger simultaneous refreshes if `collection_busy` recurs.
+4. Alternate refreshes from each coordinator, then check their saved reports
+   after automatic refresh. Confirm the expected parser, host identity,
+   source fingerprint and `fresh` state. Compare per-source hits, file counts
+   and bytes read. Expect an initial rebuild after a version change.
+5. Investigate repeated zero hits on unchanged JSONL files. Check that `cache`
+   is set and the same file is being used. Active SQLite companions, including
+   an empty WAL, intentionally prevent reuse. Do not delete journal files,
+   change source journal mode or force a checkpoint to improve hit rates.
+
+An upgrade can leave one coordinator fresh on an older parser. The p2b-20
+rollout reproduced this with two entry points. After aligning them, alternating
+and scheduled refreshes retained cache hits on both coordinators.
 
 ## Store compatibility
 
-The app-owned fleet store has SQLite `application_id=0x41555347`. Store schema 2
+The app-owned fleet store has SQLite `application_id=0x41555347`. The writable
+store uses WAL and `synchronous=NORMAL`. These settings apply only to the
+app-owned store. Schema 2
 adds optional failed-source metadata. Schema 3 drops the per-host `fingerprint`
 pin column. Opening for refresh upgrades schemas 0-2 transactionally while
 retaining snapshots. Read-only reporting can read schemas 1-3 without migrating
@@ -39,7 +75,7 @@ source status and completeness retain their existing meaning.
 
 ## Rollback procedure
 
-1. Quit the custom app and let any in-flight collector invocation end. No broad
+1. Pause automatic refresh on all coordinators sharing the affected cache. Quit the custom app and let any in-flight collector invocation end. No broad
    process termination is needed; source-config locks are released on exit.
 2. Preserve the current app, private connection configuration, fleet configuration,
    per-host collector configurations and app-owned fleet store together. For an online state copy, use SQLite's backup operation; do
@@ -52,42 +88,34 @@ source status and completeness retain their existing meaning.
 4. Open the restored app and check host identities, last-success times and known
    totals before refreshing. A read-only report with the older bundled collector
    and its paired backup has been exercised successfully.
-5. To stop using this fork entirely, quit it and use the original application.
+5. Restore standalone and SSH entry points sharing the cache to compatible versions. Restore the matching cache or let it rebuild. Resume scheduling and repeat the shared-cache checks.
+6. To stop using this fork entirely, quit it and use the original application.
    The custom bundle identifier, app-support directory and collector directories
    are separate; the original app/settings have not been replaced. Collector
    configuration and generated state can remain private for later reuse.
 
 ## Qualification evidence and remaining window
 
-Current actual-path evidence covers macOS arm64/Intel and Windows x86_64 GNU,
-four-host native UI refresh, model/date/host filters, menu-bar reopening, source
-failure attribution/recovery, changed-config exclusion, committed WAL visibility,
-last-good restart and source-output privacy. A synthetic source was temporarily
-used with an isolated UI state directory to verify the visible failure marker
-and unchanged known total, then the real four-host settings were restored.
-The user confirmed the menu-bar icon/action, and the reopened native dashboard
-was inspected afterwards.
+See [native validation](minimal-validation.md) for the p2b-20 checks and
+[the evidence map](validation-matrix.md) for the remaining release gates.
+The earlier observation campaign used finite private observers for host
+state and resource samples. The extended trial is paused. No observer needs
+to be installed or started for ordinary operation.
 
-A private 24-hour observer reads the real UI store once per minute. It checks
-that included host totals sum exactly to the report, retains freshness/error
-states and never reads raw agent histories. A separate temporary observer
-samples only the owned UI/collector processes. Development updates and isolated
-qualification work are recorded separately. Both observers are finite local
-processes, not installed services.
-
-Acceptance targets for the configured trial workload are a warm successful
+The original trial targets were a warm successful
 four-host refresh within 30 seconds, idle UI CPU below 5% after startup and user
 interaction settle, UI RSS below 512 MiB, and local collector peak RSS below
 1 GiB. Cold parsing and explicit offline timeouts are assessed separately;
-per-host invocation deadlines remain configured independently. Initial warm
-profiling and idle samples are within these targets. Startup/interaction CPU
+per-host invocation deadlines remain configured independently. Early warm and idle samples met these targets on the earlier build. Startup/interaction CPU
 spikes are not idle samples. The full observation window and resource trend must
 still be audited before claiming trial completion.
 
 Private configurations, host inventories, samples, usage values, snapshots,
 rollback artifacts and screenshots remain outside the public repository.
 
-Single-host UI snapshots are also bound to the current configuration fingerprint.
+## Single-host identity
+
+Single-host UI snapshots are bound to the current configuration fingerprint.
 The readonly `config-id --config PRIVATE_CONFIG` command computes the collector
 identity without opening source directories or databases. The UI validates a
 received/restored snapshot against that identity and only then atomically

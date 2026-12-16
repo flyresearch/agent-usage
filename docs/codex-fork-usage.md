@@ -10,7 +10,7 @@
 
 source.thread_spawn.parent_thread_id 也可能只是父子关系，并不一定表示复制过父历史。不能据模型、昵称、路径或标记是否存在直接判断历史账单归属。
 
-## 当前实现（p2a-5）
+## 归属规则（自 p2a-5 起）
 
 - forked_from_id 或 nested parent 提示出现时，要求非空 owner ID。两种 parent 提示同时存在必须一致。
 - 首个子线程 metadata 锁定 owner。嵌入父/祖先 metadata 必须沿已声明链出现，不能替换 owner。改写 parent、环路、未声明线程和回到祖先历史均失败。

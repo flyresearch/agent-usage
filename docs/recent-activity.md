@@ -1,6 +1,6 @@
 # Recent observed token rate
 
-Parser p2b-9 retains an optional event second in the private normalized cache and
+Since p2b-9, the parser retains an optional event second in the private normalized cache and
 adds `recent_activity` to full snapshots. The ordinary historical rows and totals
 are unchanged. No new network or provider access is added to the collector.
 
@@ -19,8 +19,11 @@ Records provably dated before the window are not treated as recent missing use.
 Old snapshots without this optional report mean unavailable, not zero activity.
 
 The UI enables thirty-second collection only when its explicit live-metrics
-setting is enabled and automatic collection is enabled. Concurrent consumers
-share a single collection; failed automatic attempts also observe the cadence.
+setting is enabled and automatic collection is enabled. Otherwise automatic refresh uses the configured
+interval (60, 300, 900, 1800 or 3600 seconds, default 300). Turning off
+automatic refresh disables both schedules. Consumers in the same app share
+a collection. Separate [fleet coordinators](operations.md#shared-caches)
+schedule independently. Failed automatic attempts also observe the cadence.
 No scan is started per animation frame. Existing readonly SQLite/WAL behavior,
 config locks, source-mutation detection and atomic last-good storage still apply.
 

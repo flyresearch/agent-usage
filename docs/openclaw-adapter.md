@@ -14,7 +14,7 @@ The SQLite adapter reads `transcript_events` and `trajectory_runtime_events` in
 one read-only transaction, without loading extensions or modifying WAL settings.
 Plain JSON and Zstd events are supported; encoded and decoded event sizes are
 bounded at 16 MiB. Invalid JSON, compression, sizes, numeric fields or required
-schema fail collection. Main DB metadata never substitutes for reading WAL.
+schema fail collection. This adapter re-queries every scan because classification also depends on dedicated backend logs.
 
 Runtime `session.started` and `model.completed` records with `data.threadId`
 establish a `(session_id, run_id)` to backend-thread mapping. A transcript's
@@ -49,7 +49,7 @@ API is retained as `backend`, provider as an opaque `provider-` hash label, and
 model according to the source naming policy. No raw provider strings,
 run IDs, thread IDs, body text or tool arguments enter snapshots or diagnostics.
 
-Eleven synthetic actual-path tests cover JSON/Zstd mapping, dedicated source order
+Synthetic actual-path tests cover JSON/Zstd mapping, dedicated source order
 and cache, missing linkage, non-Codex isolation, replay/conflicts, invalid fields,
 size bounds, session-scoped linkage, active WAL and source-journal destination protection. Native macOS x86_64 real
 collection succeeded with SQLite 3.53.2; an independent readonly JSON/Zstd SQL

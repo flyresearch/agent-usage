@@ -12,9 +12,8 @@ domain. No load-extension or provider SDK feature is enabled. The actual SQLite
 runtime version is returned in `sqlite_version` on snapshots/reports containing a
 SQLite source; do not infer it from the system Python or sqlite CLI.
 
-Each uncached scan opens a readonly, non-immutable connection with query_only and
-trusted_schema disabled for untrusted schema functions, then uses a deferred
-read transaction. No journal-mode change, source checkpoint, backup/copy or
+Each uncached scan opens a read-only, non-immutable connection with
+`query_only=ON` and `trusted_schema=OFF`, then uses a deferred read transaction. No journal-mode change, source checkpoint, backup/copy or
 extension loading occurs. Explicit path aliases are resolved before NOFOLLOW
 protects the final open. SQLite may require its normal WAL shared-memory/locking
 facilities; do not copy just the main DB or discard its WAL.
@@ -62,7 +61,7 @@ uncommitted WAL, unchanged main-file metadata, readonly enforcement, schema/type
 errors, duplicate response identities, malformed protobuf, missing/ambiguous
 time, placeholders, multiple paths, and physical-path overlap.
 
-Readonly source-machine comparison of the selected numeric projection has been
-performed locally. Private files, paths, identities, inventories and usage
-measurements are not included here. This does not establish native Windows or
-Intel-macOS compatibility, or qualify every agy version.
+Read-only source-machine comparisons covered macOS arm64 and x86_64.
+The p2b-20 rollout also compared agy results against the preceding collector.
+Those checks cover the observed databases only. See [validation](minimal-validation.md)
+for platform and fixture boundaries.
