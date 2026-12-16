@@ -23,6 +23,22 @@ fn setup() -> tempfile::TempDir {
     t
 }
 #[test]
+fn version_reports_binary_metadata_without_configuration() {
+    let t = tempfile::tempdir().unwrap();
+    let result = run(t.path(), &["--version"]);
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({"schema_version":1,"kind":"version",
+            "collector_version":env!("CARGO_PKG_VERSION"),
+            "parser_version":agent_usage::PARSER_VERSION})
+    );
+    assert!(!run(t.path(), &["--version", "extra"]).status.success());
+    assert_eq!(fs::read_dir(t.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn collect_publishes_snapshot_and_report_agrees() {
     let t = setup();
     let result = run(

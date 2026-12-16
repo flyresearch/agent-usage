@@ -12,7 +12,10 @@ Requires Rust/Cargo 1.91 or newer. The [CI workflow](.github/workflows/ci.yml) p
 
 ```sh
 cargo build --release --locked
+./target/release/agent-usage --version
 ```
+
+`--version` prints the collector and parser versions as JSON without reading any configuration or usage sources.
 
 Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Source directories must be explicit absolute paths during `collect`; no default HOME discovery runs during collection. To inspect known standard local locations during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
 

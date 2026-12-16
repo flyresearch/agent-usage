@@ -9,11 +9,22 @@ use std::{
 fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
     let mut args = std::env::args_os().skip(1);
     let command = args.next().ok_or(Error("missing_command"))?;
+    if command == "--version" {
+        if args.next().is_some() {
+            return Err(Error("invalid_argument"));
+        }
+        return Ok(json!({
+            "schema_version": 1, "kind": "version",
+            "collector_version": env!("CARGO_PKG_VERSION"),
+            "parser_version": agent_usage::PARSER_VERSION
+        }));
+    }
     if command == "--help" || command == "help" {
         if args.next().is_some() {
             return Err(Error("invalid_argument"));
         }
         return Ok(json!({"schema_version":1,"kind":"help","commands":[
+            "--version",
             "collect --config PRIVATE_CONFIG [--cache PRIVATE_CACHE] [--output PRIVATE_SNAPSHOT] [--summary]",
             "discover [--home PRIVATE_HOME]",
             "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Source directories or supported database files must be explicit absolute paths.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
