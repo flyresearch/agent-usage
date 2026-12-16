@@ -45,6 +45,8 @@ p2a-2 进一步明确偏离：无累计基线时 last-only→total-only 拒绝�
 p2a-3 另审查官方 openai/codex 固定 commit `092d3acd6bec3e3a14bdc7e7a2810ab628ab759d` 的 protocol/session/compaction 调用链，许可证 Apache-2.0。没有复制其实现或新增上游 crate 依赖；根据已确认数据契约新增本地 response 观测 adapter，证据见 [专项记录](codex-response-usage.md)。这不改变“未运行完整上游 tokscale-core parser”的验收边界。
 
 
+p2b-21 的 DSH adapter 参考公开的 DSH 0.3.0-rc.3 事件 schema，以及 MIT 许可的 tokscale-core `dsh` parser（revision `2d64ec420e696486278e2190d1a1cef663008589`，engine PR #66）。没有复制 parser 代码，也没有引入新依赖；本仓实现按自己的严格 JSON、覆盖和去重契约独立完成，差异见 [DSH adapter](dsh-adapter.md)。
+
 P2b 引入固定 rusqlite 0.40.2（MIT），bundled libsqlite3-sys 0.38.2（许可证与 SQLite public-domain 来源见发布包元数据）。只启用 bundled，不引入扩展加载或 provider 网络模块。链接版本在运行输出中记录；readonly/WAL 行为由真实 adapter 的合成 DB 测试验证。当前该绑定的 bundled 运行库实测为 SQLite 3.53.2。此前“无 SQLite 依赖”的描述仅适用于 P2a 历史基线。agy 字段适配来源仍是同一固定 tokscale-core revision，保留现有 MIT 归属。
 
 ## Zstd event decoding

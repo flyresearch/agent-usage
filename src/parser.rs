@@ -1,6 +1,7 @@
 //! Strict local usage projection. Count-selection rules reviewed against the
 //! MIT tokscale-core pin in docs/dependency-review.md; no upstream IO/init code.
 mod codex_records;
+mod dsh;
 mod workbuddy;
 use crate::protocol::*;
 use chrono::{DateTime, FixedOffset, Timelike};
@@ -293,6 +294,9 @@ pub fn parse_with_policy(
 ) -> Result<Parsed> {
     if adapter == "workbuddy-jsonl" {
         return workbuddy::parse(reader, aliases);
+    }
+    if adapter == "dsh-jsonl" {
+        return dsh::parse(reader, aliases, file_key);
     }
     if !["codex-jsonl", "claude-jsonl"].contains(&adapter) {
         return Err(Error("unsupported_adapter"));

@@ -84,6 +84,13 @@ const CANDIDATES: &[CandidateSpec] = &[
         rel_paths: &[".openclaw/codex/sessions"],
         env_dirs: &[],
     },
+    CandidateSpec {
+        id: "dsh",
+        adapter: "dsh-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".dsh/sessions"],
+        env_dirs: &[("DSH_HOME", "sessions")],
+    },
 ];
 
 pub fn resolve_default_home() -> Result<PathBuf> {

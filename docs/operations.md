@@ -96,7 +96,7 @@ source status and completeness retain their existing meaning.
 
 ## Qualification evidence and remaining window
 
-See [native validation](minimal-validation.md) for the p2b-20 checks and
+See [native validation](minimal-validation.md) for the latest checks and
 [the evidence map](validation-matrix.md) for the remaining release gates.
 The earlier observation campaign used finite private observers for host
 state and resource samples. The extended trial is paused. No observer needs

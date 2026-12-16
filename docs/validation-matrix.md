@@ -6,7 +6,7 @@ for the latest collector evidence. The extended trial remains paused.
 
 | Requirement | Implementation | Direct verification | Qualification boundary |
 |---|---|---|---|
-| Six agent families | Codex, Claude and WorkBuddy JSONL plus agy, Hermes and OpenClaw SQLite and dedicated Codex logs | Actual Rust parser/collector suites; readonly source-machine comparisons | Historical unmetered, unclassified and unknown fields remain explicit |
+| Seven agent families | Codex, Claude, WorkBuddy and DSH JSONL plus agy, Hermes and OpenClaw SQLite and dedicated Codex logs | Actual Rust parser/collector suites; readonly source-machine comparisons | Historical unmetered, unclassified and unknown fields remain explicit |
 | Mutually exclusive token buckets | protocol::Tokens and adapter normalization | Subset, overflow, reset, stream/replay and residual fixtures | Known usage, not a complete billing statement |
 | Multi-directory source isolation | collector path validation and physical-file tracking | Overlap/hardlink rejection, in-scope alias dedup and out-of-scope link rejection | No automatic archive/VM/WSL discovery |
 | WAL-aware readonly sources | sqlite::open_readonly and read transactions | Committed/uncommitted WAL tests on native platforms; source-machine reads | App-owned store writes are separate from source reads |

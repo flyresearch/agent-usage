@@ -4,13 +4,19 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.1.0 is experimental; source parser version p2b-20, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
+Package 0.1.0 is experimental; source parser version p2b-21, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy/DSH JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
 
-Use the [validation record](minimal-validation.md) for commands, native platforms and the p2b-20 qualification boundary. A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
+Use the [validation record](minimal-validation.md) for commands, native platforms and the p2b-21 qualification boundary. A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
 Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Choose `explicit` for an allowlist or `pattern` for selected source prefixes. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
+
+## Parser p2b-21
+
+Adds the `dsh-jsonl` DeepSeek Harness adapter. It reads `session*.jsonl(.zstd)` event logs, counts completed `assistant/message` and `compaction/summary` usage, splits DSH's reasoning subset, deduplicates stable message/compaction identities across fork and migration copies (v0–v4), marks unclaimed legacy chunk groups as failed calls, and exposes failed attempts and unmetered request events as coverage gaps. See the [DSH adapter](dsh-adapter.md).
+
+The frozen local DSH 0.3.0-rc.3 corpus matched independent raw-event aggregation for message count and all five token buckets; coverage remained partial because title requests have no usage record. The [validation record](minimal-validation.md) records the synthetic suite. No fleet rollout of p2b-21 is claimed.
 
 ## Parser p2b-20
 

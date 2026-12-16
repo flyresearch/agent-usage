@@ -1,6 +1,6 @@
 # 开发计划
 
-当前仍为 experimental，但交付目标已于 2026-10-20 调整为**完整替代 Syrtis**：保留其合理用户能力，不以当前六类来源或已启用页面作为最终范围。collector 已支持 Codex/Claude/WorkBuddy JSONL、agy/Hermes/OpenClaw SQLite，当前源码为 p2b-20，已部署版本以各机最新报告为准；独立 macOS UI 已接入多机统计和部分原生额度能力。尚不能据此声称替代完成。
+当前仍为 experimental，但交付目标已于 2026-10-20 调整为**完整替代 Syrtis**：保留其合理用户能力，不以当前七类来源或已启用页面作为最终范围。collector 已支持 Codex/Claude/WorkBuddy/DSH JSONL、agy/Hermes/OpenClaw SQLite，当前源码为 p2b-21，已部署版本以各机最新报告为准；独立 macOS UI 已接入多机统计和部分原生额度能力。尚不能据此声称替代完成。
 
 完整能力台账、实施顺序与切换验收见 UI 仓库的[完整替代计划](https://github.com/flyresearch/agent-usage-ui/blob/feat/offline-agent-usage/docs/knowledge/offline-agent-usage.md#full-syrtis-replacement-program)。首个固定对照基线为 Syrtis v2.9.0。原有“首个可用版本”计划是历史里程碑，不再是最终完成标准。
 
@@ -8,7 +8,7 @@
 
 1. 恢复完整日常体验：通用设置、登录启动、语言、刷新控制、独立 Agent 菜单栏项目、显示与无障碍设置。
 2. 补齐账号和统计语义：明确账号范围、订阅归属、窗口内本地用量、具名 Agent/会话明细及可靠的跨重启历史。
-3. 逐项补齐上游来源与额度 provider：包括 DSH；每项分别标记实现、fixture 验证和实机资格，不把图标注册当成 parser 支持。
+3. 逐项补齐上游来源与额度 provider：DSH adapter 已在 p2b-21 加入；其余来源仍按项分别标记实现、fixture 验证和实机资格，不把图标注册当成 parser 支持。
 4. 完成可选集成、迁移、诊断、独立签名发布与更新回滚流程。
 5. 对当前构建进行完整桌面交互和至少七天四机试运行验收；合理功能没有完成或明确例外前，不宣称完全替代。
 
@@ -24,11 +24,11 @@
 
 | 阶段 | 已实现并验证的范围 | 仍需验证或开发 |
 |---|---|---|
-| 单机采集 | 六类 Agent、七种适配器、显式配置、只读发现、计量和覆盖诊断 | 更多历史格式、来源扩展与长期保留策略 |
+| 单机采集 | 七类 Agent、八种适配器、显式配置、只读发现、计量和覆盖诊断 | 更多历史格式、来源扩展与长期保留策略 |
 | 读取与缓存 | JSONL 按文件复用，agy/Hermes 支持静止库缓存，活跃 WAL 只读重查 | 活跃日志字节增量、缓存分片和写入成本仍待评估 |
 | 多机汇总 | 本地和 SSH 调用、并发池、超时、来源机目录锁、按主机事务替换、失败保留最近成功快照 | 不同中心独立调度，升级时须核查共享缓存的全部调用入口 |
 | 原生界面 | 独立仓库适配原版 Syrtis target，多机筛选、按小时分析、调用数和参考价 | 以 UI 能力台账逐项补齐功能和交互验收 |
-| 试运行 | p2b-20 已完成原生采集和多中心刷新检查，见[验收记录](minimal-validation.md#native-rollout) | 长期试运行暂停，当前构建仍需完整观察及审计 |
+| 试运行 | p2b-20 已完成原生采集和多中心刷新检查，见[验收记录](minimal-validation.md#native-rollout)；p2b-21 新增 DSH 与本地合成/冻结样本验证 | 长期试运行暂停；p2b-21 尚未重跑多机 rollout，当前构建仍需完整观察及审计 |
 
 早期 P2a 至 P5 阶段和 24 小时观察计划见[历史交接记录](handoff.md#chronological-implementation-checkpoints)。完整替代以本页开头的验收目标为准。
 
@@ -46,4 +46,4 @@
 
 原“首版”允许延期的能力不自动豁免完整替代验收。目录价格只提供带版本的估算，不伪装成账单。在线额度已由独立 UI 桥接部分实现，剩余额度与账号功能继续按能力台账推进。跨机去重、永久历史账本、远端常驻服务须按真实语义和必要性单独设计，不能为对齐界面而破坏既定数据契约。原始日志删除后成功重扫可能降低历史总量，必须说明。
 
-WorkBuddy 首版范围与覆盖限制见 [adapter 说明](workbuddy-adapter.md)。
+WorkBuddy 首版范围与覆盖限制见 [adapter 说明](workbuddy-adapter.md)；DSH 的字段、去重与覆盖边界见 [DSH adapter](dsh-adapter.md)。

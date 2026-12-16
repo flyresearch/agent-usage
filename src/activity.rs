@@ -9,6 +9,7 @@ pub fn agent(adapter: &str) -> &'static str {
         "codex-jsonl" => "codex",
         "claude-jsonl" => "claude",
         "workbuddy-jsonl" => "workbuddy",
+        "dsh-jsonl" => "dsh",
         "agy-sqlite" => "agy",
         "hermes-sqlite" => "hermes",
         "openclaw-sqlite" | "openclaw-codex-jsonl" => "openclaw",
@@ -142,8 +143,16 @@ pub fn validate(value: &RecentActivity, snapshot: &Snapshot) -> Result<()> {
     for bucket in &value.buckets {
         if bucket.timestamp <= start
             || bucket.timestamp > value.as_of
-            || !["codex", "claude", "agy", "hermes", "openclaw", "workbuddy"]
-                .contains(&bucket.agent.as_str())
+            || ![
+                "codex",
+                "claude",
+                "agy",
+                "hermes",
+                "openclaw",
+                "workbuddy",
+                "dsh",
+            ]
+            .contains(&bucket.agent.as_str())
             || !seen.insert((bucket.timestamp, &bucket.agent))
         {
             return Err(Error("invalid_snapshot"));

@@ -1,6 +1,6 @@
 # 采集配置与快照 v1
 
-当前解析器为 `p2b-20`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
+当前解析器为 `p2b-21`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
 
 | 命令 | 行为 |
 |---|---|
@@ -27,7 +27,7 @@
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；从 `p2b-17` 起默认未列入 `model_aliases` 且满足标签校验的原始模型名直接原样导出（等价于 `passthrough`），含非法字符（如 `/`、`:`）或缺失模型仍归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；从 `p2b-17` 起默认未列入 `model_aliases` 且满足标签校验的原始模型名直接原样导出（等价于 `passthrough`），含非法字符（如 `/`、`:`）或缺失模型仍归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
 
 指纹是结构化配置的 SHA-256，包含主机、来源路径和顺序、别名及命名策略。单机配置指纹或解析器版本变化会使缓存失效。Fleet 顶层指纹针对独立的多机配置，不能与嵌套单机指纹比较。
 
@@ -37,7 +37,7 @@
 - `generated_at` 为 RFC3339 UTC，`timezone=Asia/Singapore`。
 - `complete=true` 表示所有已配置来源读取成功；`coverage_complete` 表示当前解析范围内无已知缺口，不保证日志保留完整或历史从未删除。
 - `sources[]`：source_id、status (`ok`/`empty`/`partial`/`unmetered`)、files、cache_hits、bytes_read、coverage。
-- `rows[]` 包含 `source_id`、`agent`、`model`、`day`、`time_basis`、`tokens` 和 `messages`。支持的 agent 为 `codex`、`claude`、`workbuddy`、`agy`、`hermes` 和 `openclaw`。
+- `rows[]` 包含 `source_id`、`agent`、`model`、`day`、`time_basis`、`tokens` 和 `messages`。支持的 agent 为 `codex`、`claude`、`workbuddy`、`dsh`、`agy`、`hermes` 和 `openclaw`。
 - `day` 为新加坡日期或 null。事件用 `event_timestamp`，同日区间用 `aggregate_interval`，跨日或开放区间用 `unallocated_interval`，缺少可用时间用 `unallocated`。
 - 可选维度包括 `hour`、`execution_role`、`usage_kind`、`interval`、`backend` 和 `provider`。同一模型同一天可有多行。快照可含 `recent_activity` 和 `sqlite_version`。
 - `tokens` 和 `totals` 均为五个互斥非负 u64 整数：input、cache_read、cache_write、output、reasoning。求和溢出失败，不饱和截断。JavaScript 消费者须使用可保留 u64 精度的 JSON 解析方式。
@@ -69,6 +69,10 @@ unknown_total_carry 是各日志累计 total 与已知 input+output 差额的最
 来源不存在、损坏的完整记录、非法计数及无法解释的身份冲突均会失败。没有选中文件的目录标为 `empty`。来源状态 `ok` 仍可能存在未知模型等覆盖缺口，需要同时查看 `coverage_complete`、调用数和诊断。不能根据总量为零判断来源可用性。
 
 Fleet 单机失败仍可返回 exit 0 的多机报告。中心验证完整快照和主机身份，并检查 Fleet 配置代次和尝试序号。它检查单机指纹的格式，不要求在 Fleet 配置中预填或匹配该指纹。失败保留最近成功结果，是否纳入总量取决于[主机状态](fleet.md#snapshot-and-failure-semantics)。
+
+## p2b-21 DSH 适配器
+
+新增 `dsh-jsonl`：读取显式配置的 DSH `sessions` 目录下 `session*.jsonl(.zstd)`，解析 v0–v4，输出 `agent=dsh`。`assistant/message` 与 `compaction/summary` 各自计一次调用；DSH 的 `inputTokens` 已是未缓存输入，`reasoningTokens` 是 `outputTokens` 的子集，拆分后输出五个互斥桶。v0–v3 旧 schema 缺失 cache/total 按可选（缺 cache 为 0）；v4 的 cache 缺失只有 `totalTokens` 能证明为零才按 0，否则记 `unclassified_usage_records`。稳定的消息/压缩 id 跨 fork/迁移/复制日志去重（v0 legacy message 的 id 与迁移一致）。v0/v1 顶层 `assistant/chunk` 不直接算；未被消息认领的 chunk 组记 `failed_call_records`。`assistant/attempt`、无 usage 的中断/缺失消息和未计量请求（标题、联网搜索）进入 `failed_call_records` 或 `unclassified_usage_records`，保留覆盖缺口。详见 [DSH adapter](dsh-adapter.md)。
 
 ## p2b-20 计量修订
 

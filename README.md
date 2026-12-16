@@ -1,10 +1,10 @@
 # agent-usage
 
-**Experimental local usage collector for Codex, Claude Code, Antigravity CLI (agy), Hermes, OpenClaw, and WorkBuddy.**
+**Experimental local usage collector for Codex, Claude Code, DeepSeek Harness (DSH), Antigravity CLI (agy), Hermes, OpenClaw, and WorkBuddy.**
 
 Read explicitly configured JSONL directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-The experimental CLI uses parser `p2b-20`, snapshot schema 1 and fleet store schema 3. It has been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI uses parser `p2b-21`, snapshot schema 1 and fleet store schema 3. It has been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
@@ -69,7 +69,7 @@ Tests use synthetic data and exercise the actual parser, collector, and CLI.
 
 - **Get started** · [Local setup](docs/minimal-usage.md) · [Fleet configuration](docs/fleet.md) · [Operations and rollback](docs/operations.md)
 - **Interpret results** · [Protocol](docs/protocol-v1.md) · [Data contract](docs/data-contract.md) · [Model policy](docs/automatic-model-names-design.md) · [Recent activity](docs/recent-activity.md)
-- **Inspect adapters** · [Codex responses](docs/codex-response-usage.md) · [Codex forks](docs/codex-fork-usage.md) · [Claude streaming](docs/data-contract.md#observed-streaming-refinements-p2b-4) · [agy](docs/agy-adapter.md) · [Hermes](docs/hermes-adapter.md) · [OpenClaw](docs/openclaw-adapter.md) · [WorkBuddy](docs/workbuddy-adapter.md)
+- **Inspect adapters** · [Codex responses](docs/codex-response-usage.md) · [Codex forks](docs/codex-fork-usage.md) · [Claude streaming](docs/data-contract.md#observed-streaming-refinements-p2b-4) · [agy](docs/agy-adapter.md) · [Hermes](docs/hermes-adapter.md) · [OpenClaw](docs/openclaw-adapter.md) · [WorkBuddy](docs/workbuddy-adapter.md) · [DSH](docs/dsh-adapter.md)
 - **Develop and verify** · [Validation](docs/minimal-validation.md) · [Evidence map](docs/validation-matrix.md) · [Roadmap](docs/development-plan.md) · [Contributor handoff](docs/handoff.md)
 - **Related work** · [Pricing catalog rollout](docs/automatic-pricing-design.md) · [Raw archive proposal](docs/raw-archive-design.md)
 

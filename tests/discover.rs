@@ -28,6 +28,7 @@ fn discover_finds_known_standard_sources_and_passes_collector_validation() {
     fs::write(root.join(".hermes/state.db"), b"").unwrap();
     fs::create_dir_all(root.join(".openclaw/codex/sessions")).unwrap();
     fs::write(root.join(".openclaw/state.db"), b"").unwrap();
+    fs::create_dir_all(root.join(".dsh/sessions")).unwrap();
     // Unrelated / archive / credential files must never be discovered.
     fs::create_dir_all(root.join("Backups/.codex/sessions")).unwrap();
     fs::write(root.join(".codex/auth.json"), b"{}").unwrap();
@@ -43,12 +44,16 @@ fn discover_finds_known_standard_sources_and_passes_collector_validation() {
             "agy",
             "hermes",
             "openclaw",
-            "openclaw-codex"
+            "openclaw-codex",
+            "dsh"
         ]
     );
     let wb = report.sources.iter().find(|s| s.id == "workbuddy").unwrap();
     assert_eq!(wb.adapter, "workbuddy-jsonl");
     assert_eq!(wb.paths.len(), 2);
+    let dsh = report.sources.iter().find(|s| s.id == "dsh").unwrap();
+    assert_eq!(dsh.adapter, "dsh-jsonl");
+    assert_eq!(dsh.paths.len(), 1);
 
     // Discovered sources must satisfy the collector's own validation rules.
     let cfg = Config {

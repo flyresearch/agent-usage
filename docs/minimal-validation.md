@@ -19,12 +19,19 @@ ignored lock-holder helper is invoked as a subprocess by another test.
 Counts vary by platform. The [CI workflow](../.github/workflows/ci.yml)
 defines a separate hosted matrix. A native run does not establish CI status.
 
+The p2b-21 local macOS arm64 checkpoint ran 250 passing Rust tests, including
+twelve new DSH adapter tests. Frozen local DSH 0.3.0-rc.3 (v4) and earlier v0
+corpora matched independent raw-event aggregation for message counts and all
+five token buckets. Coverage was still partial because title/search request
+records have no usage; no fleet rollout of p2b-21 is claimed.
+
 | Contract | Actual implementation tests |
 |---|---|
 | Codex counters, forks, model replays and compaction | [Response tests](../tests/codex_records.rs), [collector](../tests/collector.rs) |
 | Claude streaming, aliases, cache uncertainty and physical files | [Collector](../tests/collector.rs), [naming policy](../tests/model_policy.rs) |
 | Read-only databases, WAL, evidence and attribution | [agy](../tests/agy.rs), [Hermes](../tests/hermes.rs), [OpenClaw](../tests/openclaw.rs) |
 | WorkBuddy per-call usage, legacy data and metadata | [WorkBuddy](../tests/workbuddy.rs) |
+| DSH usage, stable-id dedup, coverage gaps and cut zstd frame | [DSH](../tests/dsh.rs) |
 | Time, role and ten-minute activity projections | [Dimensions](../tests/analysis_dimensions.rs), [recent activity](../tests/recent_activity.rs) |
 | Discovery, locking, failed publication and saved reports | [Discovery](../tests/discover.rs), [locking](../tests/locking.rs), [CLI](../tests/cli.rs) |
 | Worker pool, timeouts, store migration, stale results and recovery | [Fleet CLI](../tests/fleet_cli.rs), [transport](../tests/fleet_transport.rs), [store](../tests/fleet_store.rs) |

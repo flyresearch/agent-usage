@@ -134,7 +134,28 @@ fn is_jsonl_zst(path: &Path) -> bool {
             == Some(OsStr::new("jsonl"))
 }
 
+fn is_jsonl_zstd(path: &Path) -> bool {
+    path.extension() == Some(OsStr::new("zstd"))
+        && path
+            .file_stem()
+            .and_then(|stem| Path::new(stem).extension())
+            == Some(OsStr::new("jsonl"))
+}
+
+// DSH directories also hold stores/projections; only its per-session event logs
+// are usage sources. Both current `session.v4.jsonl.zstd` and migrated
+// `session.jsonl.zstd` (or their uncompressed `session*.jsonl` form) match.
+fn is_dsh_log_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(OsStr::to_str) else {
+        return false;
+    };
+    name.starts_with("session") && (name.ends_with(".jsonl") || is_jsonl_zstd(path))
+}
+
 fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
+    if adapter == "dsh-jsonl" {
+        return is_dsh_log_file(path);
+    }
     if path.extension() == Some(OsStr::new("jsonl")) {
         return true;
     }
@@ -163,6 +184,7 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
             "codex-jsonl",
             "claude-jsonl",
             "workbuddy-jsonl",
+            "dsh-jsonl",
             "agy-sqlite",
             "hermes-sqlite",
             "openclaw-sqlite",
@@ -465,7 +487,9 @@ fn collect_inner(
             // Limit to size observed at scan start. A concurrent append is left
             // for the next scan; mutation during reading is retried as a failure.
             let limited = f.take(before.len);
-            let result = if is_jsonl_zst(&path) {
+            let compressed = is_jsonl_zst(&path)
+                || (config.sources[i].adapter == "dsh-jsonl" && is_jsonl_zstd(&path));
+            let result = if compressed {
                 let decoder = zstd::stream::read::Decoder::new(limited)
                     .map_err(|_| Error("invalid_zstd_stream"))?;
                 parser::parse_with_policy(BufReader::new(decoder), parser_adapter, &resolver, &key)?
@@ -725,6 +749,7 @@ fn collect_inner(
                         "codex-jsonl" => "codex",
                         "claude-jsonl" => "claude",
                         "workbuddy-jsonl" => "workbuddy",
+                        "dsh-jsonl" => "dsh",
                         "agy-sqlite" => "agy",
                         "hermes-sqlite" => "hermes",
                         "openclaw-sqlite" | "openclaw-codex-jsonl" => "openclaw",

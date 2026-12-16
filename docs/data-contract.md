@@ -13,6 +13,7 @@
 - **Hermes**：以 model usage 表为主体，含辅助调用；sessions 仅补主调用未覆盖残差，负残差须诊断。output 包含 reasoning，input 不含 cache。跨日聚合无法重建日分配时保留 interval 和 unallocated。
 - **OpenClaw**：支持 SQLite 普通 JSON 和 Zstd。专属 Codex HOME 是 Codex harness 主来源；主库/runtime 对应调用仅核对。Codex 镜像需专属后端正用量，带 turn 身份时需该轮已计量，空线程或仅有上下文不能证明重复。明确的非 Codex 来源独立计入；无法确认的历史来源单列 unclassified。归属依赖可靠 linkage/明确配置，不凭模型名或当前窗口标签判断历史。
 - **WorkBuddy**：以 `providerData.usage` 为每次调用的主来源，input 包含缓存读取、output 包含 reasoning；按 `messageId` 去重，不按多调用共享的 trace/轮次去重。按调用计量的记录须至少提供一个有效的缓存写字段，缺失或非零均返回 `unsupported_cache_write`。详见 [WorkBuddy adapter](workbuddy-adapter.md)。
+- **DSH**：解析 v0–v4 的 `assistant/message` 与 `compaction/summary` 已记录 usage。`inputTokens` 已是未缓存输入，缓存读/写单列；`reasoningTokens` 是 `outputTokens` 的子集，先扣除再拆桶。v0–v3 旧 schema 缺失 cache/total 按可选（缺 cache 为 0）；v4 的 cache 缺失只有 `totalTokens` 能证明为零时才按 0，否则记 `unclassified_usage_records`。按稳定消息/压缩身份跨 fork/迁移/复制日志去重，v0 无 wrapper 的消息用迁移也会生成的 `legacy-message:<session>:<seq>`。v0/v1 顶层 `assistant/chunk` 不直接计数：被消息 `sourceEventSeqs`（缺失时同 turn/step）认领的为同一次完成调用，剩余 chunk 组记 `failed_call_records`。`assistant/attempt`、缺少 usage 的中断/成功消息、无 usage 的标题/联网搜索模型请求记入 `failed_call_records` 或 `unclassified_usage_records`，不当作零。详见 [DSH adapter](dsh-adapter.md)。
 
 ## 快照与完整性
 
@@ -43,6 +44,7 @@ coverage 区分可信 token、无法分配日期、未知总量基数、来源�
 - agy 有 response 身份时计一次；无身份 generation 保留未知。
 - Hermes 优先读取可选 `session_model_usage.api_call_count`，缺字段/null 时未知，非法负数失败。会话残差仍未知，不把聚合行数当调用数。
 - WorkBuddy 按已去重的 `providerData.messageId` 计量，聚合片段、失败标记和元数据不增加已知调用数。
+- DSH 按消息/压缩身份去重后，每个 `assistant/message` 和 `compaction/summary` 计一次已识别调用；`assistant/attempt` 与未计量请求不产生已知调用数。
 - OpenClaw 已认可的非 Codex assistant 用量事件按原去重身份计一次；runtime/mirror 不计，专属 Codex 来源遵循 Codex 规则。
 
 同一汇总行可同时包含已知计数与未知部分：known 相加，complete 为各部分的逻辑与。旧快照缺字段时等价于 `{known:0, complete:false}`，不是已验证的真实零。计数覆盖仅限已识别用量，不声明全部历史对话完整。

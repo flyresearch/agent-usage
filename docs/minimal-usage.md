@@ -22,6 +22,7 @@
 |---|---|
 | `codex-jsonl`、`openclaw-codex-jsonl` | 递归读取目录中的 `.jsonl` 和 `.jsonl.zst`，两者须使用独立目录 |
 | `claude-jsonl`、[`workbuddy-jsonl`](workbuddy-adapter.md) | 递归读取目录中的 `.jsonl` |
+| [`dsh-jsonl`](dsh-adapter.md) | 递归读取目录中的 DSH `session*.jsonl` 与 `session*.jsonl.zstd`（通常配置 `$DSH_HOME/sessions`） |
 | [`agy-sqlite`](agy-adapter.md) | 数据库文件，或只检查直接子文件的目录（`.db`、`.sqlite`） |
 | [`hermes-sqlite`](hermes-adapter.md)、[`openclaw-sqlite`](openclaw-adapter.md) | 数据库文件，逐个列出 |
 
