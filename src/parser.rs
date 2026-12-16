@@ -18,6 +18,9 @@ pub struct Record {
     pub key: String,
     pub model: String,
     pub model_key: String,
+    // Preserve the authority of a response's own model across cache/file boundaries.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub codex_response_model: bool,
     // Hashed Claude message identity is needed across files/cache hits too.
     #[serde(default)]
     pub message_key: Option<String>,
@@ -50,8 +53,7 @@ pub struct Parsed {
     pub coverage: Coverage,
     #[serde(default)]
     pub codex_thread: Option<String>,
-    /// Hashed Codex turn ids seen in this file, so OpenClaw mirrors of a turn
-    /// can be proven to duplicate backend usage.
+    /// Only turns with positive, counted usage can substantiate a mirror.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub codex_turns: BTreeSet<String>,
 }
@@ -301,6 +303,7 @@ pub fn parse_with_policy(
     let mut current_model: Option<String> = None;
     let mut execution_role: Option<String> = None;
     let mut context_turn: Option<String> = None;
+    let mut metering_turn = None;
     let mut task_ids = BTreeSet::new();
     let mut pending_task: Option<String> = None;
     let mut previous_usage_task: Option<String> = None;
@@ -376,9 +379,8 @@ pub fn parse_with_policy(
                     .filter(|s| !s.is_empty())
                     .map(|s| hash(s.as_bytes()))
                     .filter(|id| task_ids.insert(id.clone()));
-                if let Some(id) = &pending_task {
-                    out.codex_turns.insert(id.clone());
-                }
+                // A new task invalidates the previous turn even before its context arrives.
+                metering_turn = pending_task.clone();
             }
             if kind == "session_meta" {
                 let parent = fork_parent(p)?;
@@ -452,9 +454,7 @@ pub fn parse_with_policy(
             if kind == "turn_context" {
                 current_model = codex_model(p).map(str::to_owned);
                 context_turn = p["turn_id"].as_str().map(|s| hash(s.as_bytes()));
-                if let Some(id) = &context_turn {
-                    out.codex_turns.insert(id.clone());
-                }
+                metering_turn = context_turn.clone();
                 response_usage.turn_context(
                     context_turn.as_deref(),
                     current_model.as_deref(),
@@ -665,6 +665,9 @@ pub fn parse_with_policy(
                 continue;
             }
             previous = next;
+            if let Some(id) = &metering_turn {
+                out.codex_turns.insert(id.clone());
+            }
             previous_usage_task = context_turn.clone();
             pending_task = None;
             unanchored_usage = previous.is_none();
@@ -675,6 +678,7 @@ pub fn parse_with_policy(
                 model: model(raw_model, aliases, &mut out.coverage),
                 model_key: hash(raw_model.unwrap_or("").as_bytes()),
                 message_key: None,
+                codex_response_model: false,
                 request_present: false,
                 cache_write_uncertain: false,
                 claude_usage_stage: 0,
@@ -783,6 +787,7 @@ pub fn parse_with_policy(
                 model: model(msg["model"].as_str(), aliases, &mut out.coverage),
                 model_key: hash(msg["model"].as_str().unwrap_or("").as_bytes()),
                 message_key: Some(message_key),
+                codex_response_model: false,
                 request_present: request.is_some(),
                 cache_write_uncertain,
                 claude_usage_stage: if !u

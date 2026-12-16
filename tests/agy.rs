@@ -510,3 +510,36 @@ fn generation_zero_step_without_index_supplies_the_date() {
     let snap = collect(&config(&path), None).unwrap();
     assert_eq!(snap.rows[0].day.as_deref(), Some("2026-01-02"));
 }
+
+#[test]
+fn display_label_requires_alias_even_when_valid_for_passthrough() {
+    let display = blob(21, b"private-label");
+    let s = gaps(generation_with(&[], &display, false));
+    assert_eq!(s.rows[0].model, "unknown");
+    assert_eq!(s.sources[0].coverage.unknown_model_records, 1);
+    assert!(!s.coverage_complete);
+    assert!(!serde_json::to_string(&s).unwrap().contains("private-label"));
+    let mapped = gaps(generation_with(&[], &blob(21, b"synthetic-model"), false));
+    assert_eq!(mapped.rows[0].model, "test-model");
+    assert_eq!(mapped.totals, s.totals);
+    assert_eq!(
+        gaps(generation_with(&[], &blob(21, b"\xff"), true)).rows[0].model,
+        "test-model"
+    );
+}
+
+#[test]
+fn timing_alone_is_not_completion_evidence() {
+    for field in [11, 12] {
+        for data in [b"bad".to_vec(), integer(1, 1)] {
+            let mut chat = blob(4, &integer(1, 1500));
+            chat.extend(integer(3, 1500));
+            chat.extend(blob(field, &data));
+            let s = gaps(blob(1, &chat));
+            assert_eq!(s.totals.total().unwrap(), 0);
+            assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
+            assert_eq!(s.sources[0].coverage.failed_call_records, 0);
+            assert!(!s.coverage_complete);
+        }
+    }
+}

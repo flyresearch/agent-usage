@@ -674,3 +674,76 @@ fn response_model_field_is_authoritative() {
         1
     );
 }
+
+#[test]
+fn response_replays_prefer_direct_model_and_reject_direct_conflicts() {
+    let missing = record("one", 10, 2);
+    let mut explicit = missing.clone();
+    explicit["payload"]["model"] = json!("own-model");
+    for rows in [
+        vec![missing.clone(), explicit.clone()],
+        vec![explicit.clone(), missing.clone()],
+        vec![context(), missing.clone(), explicit.clone()],
+        vec![
+            explicit.clone(),
+            compacted("one", "synthetic-model"),
+            missing.clone(),
+        ],
+    ] {
+        let p = parse(&rows).unwrap();
+        assert_eq!(total(&p), 12);
+        assert_eq!(p.records[0].model, "own-model");
+        assert_eq!(p.coverage.unknown_model_records, 0);
+    }
+    let mut conflict = missing;
+    conflict["payload"]["model"] = json!("other");
+    assert_eq!(
+        parse(&[explicit, conflict]).unwrap_err().0,
+        "conflicting_response_replay"
+    );
+}
+
+#[test]
+fn cross_file_model_evidence_survives_cache_and_file_order() {
+    for reverse in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("logs");
+        fs::create_dir(&root).unwrap();
+        let missing = record("one", 10, 2);
+        let mut direct = missing.clone();
+        direct["payload"]["model"] = json!("own-model");
+        let (a, b) = if reverse {
+            (&direct, &missing)
+        } else {
+            (&missing, &direct)
+        };
+        fs::write(root.join("a.jsonl"), format!("{a}\n")).unwrap();
+        fs::write(root.join("b.jsonl"), format!("{b}\n")).unwrap();
+        fs::write(root.join("extra.jsonl"), format!("{missing}\n")).unwrap();
+        let cfg = Config {
+            schema_version: 1,
+            host_id: "fixture".into(),
+            model_aliases: BTreeMap::new(),
+            model_name_policy: None,
+            sources: vec![Source {
+                id: "codex".into(),
+                adapter: "codex-jsonl".into(),
+                paths: vec![root.clone()],
+            }],
+        };
+        let cache = dir.path().join("cache");
+        for hits in [0, 3] {
+            let s = collect(&cfg, Some(&cache)).unwrap();
+            assert_eq!(s.sources[0].cache_hits, hits);
+            assert_eq!(s.totals.total().unwrap(), 12);
+            assert_eq!(s.rows[0].model, "own-model");
+            assert_eq!(s.sources[0].coverage.unknown_model_records, 0);
+        }
+        direct["payload"]["model"] = json!("other");
+        fs::write(root.join("c.jsonl"), format!("{direct}\n")).unwrap();
+        assert_eq!(
+            collect(&cfg, Some(&cache)).unwrap_err().0,
+            "conflicting_response_replay"
+        );
+    }
+}

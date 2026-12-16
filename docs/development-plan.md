@@ -1,6 +1,6 @@
 # 开发计划
 
-当前仍为 experimental，但交付目标已于 2026-10-20 调整为**完整替代 Syrtis**：保留其合理用户能力，不以当前六类来源或已启用页面作为最终范围。collector 已支持 Codex/Claude/WorkBuddy JSONL、agy/Hermes/OpenClaw SQLite，四台已配置机器统一为 p2b-9；独立 macOS UI 已接入多机统计和部分原生额度能力。尚不能据此声称替代完成。
+当前仍为 experimental，但交付目标已于 2026-10-20 调整为**完整替代 Syrtis**：保留其合理用户能力，不以当前六类来源或已启用页面作为最终范围。collector 已支持 Codex/Claude/WorkBuddy JSONL、agy/Hermes/OpenClaw SQLite，当前源码为 p2b-20，已部署版本以各机最新报告为准；独立 macOS UI 已接入多机统计和部分原生额度能力。尚不能据此声称替代完成。
 
 完整能力台账、实施顺序与切换验收见 UI 仓库的[完整替代计划](https://github.com/flyresearch/agent-usage-ui/blob/feat/offline-agent-usage/docs/knowledge/offline-agent-usage.md#full-syrtis-replacement-program)。首个固定对照基线为 Syrtis v2.9.0。原有“首个可用版本”计划是历史里程碑，不再是最终完成标准。
 

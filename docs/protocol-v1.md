@@ -1,6 +1,6 @@
 # P2a 配置与快照 v1
 
-权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-16`。配置使用 JSON，拒绝未知键。CLI：
+权威可执行结构在 `src/protocol.rs`，当前解析器版本为 `p2b-20`。配置使用 JSON，拒绝未知键。CLI：
 
 ```sh
 cargo build --locked
@@ -47,11 +47,15 @@ coverage 包含 usage_records、pending_files、unknown_total_carry、missing_ti
 
 失败不替换缓存。stdout 写出不保证传输原子性，P3 必须完整解析信封和验证 complete/配置指纹后才替换 last-good。P2a 不提供 last-good 存储。
 
+## p2b-20 计量修订
+
+快照结构保持 v1，旧解析缓存自动失效。Codex 重放采用响应自身的模型，明确模型冲突返回 `conflicting_response_replay`。agy 的 #21 显示名只接受显式别名。缺乏完成证据的耗时记录和缺乏计量证据的 OpenClaw 镜像计入 `unclassified_usage_records`，使 `coverage_complete=false`。
+
 ## 缓存与一致性边界
 
 可选缓存使用临时文件 + 原子替换，Unix 权限由 tempfile 限制为当前用户。内容仅为计数、时间桶、受控模型及哈希身份/路径，不能共享到远端或入库。缓存属于私有、可信的本地状态，未设计对恶意篡改的认证。损坏缓存报错，调用者可移走后重建。
 
-未变文件按 size/mtime/文件身份（Unix 含 ctime）命中，不重读日志。变更文件重新解析整个文件；不是字节级增量 tail。末行没有换行时整个末行延期，后续追加后重新读取。读取前后元数据变化会报 `source_changed_during_scan`，调用者重试；跨文件不是文件系统全局事务。单次并发收集应由调用者避免；P3 再实现每机单飞。
+未变 JSONL 文件按 size/mtime/文件身份（Unix 含 ctime）命中，不重读日志。变更文件重新解析整个文件；不是字节级增量 tail。末行没有换行时整个末行延期，后续追加后重新读取。读取前后元数据变化会报 `source_changed_during_scan`，调用者重试；跨文件不是文件系统全局事务。单次并发收集应由调用者避免；P3 再实现每机单飞。
 
 缓存不会保留已删除文件的历史；成功重扫可能降低 totals。当前元数据失效策略针对普通本地文件系统，不承诺对保留所有元数据的外部内容篡改或网络文件系统强一致。活跃大文件的增量读取、所有历史 fork 兼容及原生 Windows 验证是后续准入项。
 
@@ -78,7 +82,7 @@ collect 自动持有配置、缓存和输出目录的 .agent-usage.lock，直到
 
 ## agy SQLite 来源
 
-adapter=agy-sqlite 支持显式数据库文件或目录下直接的 .db/.sqlite 文件，不递归扫描备份。SQLite 不复用主文件 metadata 缓存，每次读取只读事务内的数据与已提交 WAL。信封/summary 的 sqlite_version 记录实际链接版本。JSONL 来源仍采用原缓存行为。
+adapter=agy-sqlite 支持显式数据库文件或目录下直接的 .db/.sqlite 文件，不递归扫描备份。agy 和 Hermes 仅在无 -wal、-shm、-journal 伴随文件且文件标识、元数据和前 100 字节摘要匹配时使用静止库缓存。存在伴随文件时重新执行只读事务，读取已提交 WAL。OpenClaw SQLite 每次重新查询。信封/summary 的 sqlite_version 记录实际链接版本。JSONL 来源仍采用原缓存行为。
 
 新增 coverage：missing_identity_records、ambiguous_time_records、unclassified_usage_records。前两项分别表示没有稳定 response 身份和时间关联冲突；最后一项表示不能把该行认作已完成调用。它们使 coverage_complete=false；unclassified 记录不加入已知总量。来源 agy 的数字映射和边界见 [adapter 文档](agy-adapter.md)。
 

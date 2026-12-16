@@ -162,8 +162,9 @@ pub fn parse_file_with_policy(
             let response = usage.string(11)?.filter(|s| !s.trim().is_empty());
             let raw_model = chat.string(19)?.filter(|s| !s.trim().is_empty());
             if response.is_none() && raw_model.is_none() {
-                let nonempty = |n| matches!(chat.single(n), Some(Value::Bytes(b)) if !b.is_empty());
-                let completed = output > 0 || token(&usage, 2)? > 0 || nonempty(11) || nonempty(12);
+                // Timing metadata alone cannot distinguish a completed response
+                // from an interrupted request with a prefilled prompt.
+                let completed = output > 0 || token(&usage, 2)? > 0;
                 if !completed {
                     // A request started and superseded before any response: only
                     // the prefilled prompt counter exists, so usage is unknown.
@@ -183,7 +184,12 @@ pub fn parse_file_with_policy(
             }
             // A completed call without a model id keeps its tokens; its display
             // name (#21) resolves only through an explicit alias, else unknown.
-            let raw_model = raw_model.or(chat.string(21)?.filter(|s| !s.trim().is_empty()));
+            let raw_model = match raw_model {
+                Some(id) => Some(id),
+                None => chat
+                    .string(21)?
+                    .filter(|s| !s.trim().is_empty() && aliases.aliases.contains_key(*s)),
+            };
             let native = if let Some(meta) = chat.message(9)? {
                 timestamp(meta.message(4)?)?
             } else {
@@ -237,6 +243,7 @@ pub fn parse_file_with_policy(
                 model,
                 model_key: hash(raw_model.unwrap_or("").as_bytes()),
                 message_key: None,
+                codex_response_model: false,
                 request_present: false,
                 cache_write_uncertain: false,
                 claude_usage_stage: 0,

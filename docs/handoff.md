@@ -4,7 +4,7 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.1.0 is experimental; source parser version p2b-16, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
+Package 0.1.0 is experimental; source parser version p2b-20, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
 
 Tests use synthetic data and exercise the actual implementation. Native qualification covers macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU collectors; Linux x86_64 has not been natively qualified. Desktop UIs live in the separate UI repository. Hosted Windows MSVC CI has not been executed for these unpushed changes. A fresh checkout has no private config, cache, snapshot, model mapping, or ready-to-run source directories; follow the setup guide.
 
@@ -13,6 +13,14 @@ Source p2b-12 adds opt-in, source-scoped automatic model names. Deployment state
 The active macOS app adapts the original Syrtis target, with Agent Usage branding, machine/Agent filters, daily/model views, metered response/API-call counts and versioned offline price estimates. Computer Use verified filtering and metric consistency. The latest branding build compiles and starts; its updated popover appearance has not yet been rechecked. Shared Swift core checks total 23 and original-target projection checks total 9.
 
 The full trial and final evidence audit remain incomplete; the extended trial goal is paused. Earlier observer samples do not qualify the replacement original-target UI. Read [first-release.md](first-release.md) and [validation-matrix.md](validation-matrix.md). Chronological checkpoints below record earlier states rather than current acceptance. This is a source checkpoint, not a notarized or distribution release.
+
+## Parser p2b-20
+
+Rebuild private parser caches on the next collection. The snapshot stays at v1.
+OpenClaw mirror evidence requires metered backend usage. Codex response models
+survive replays and supersede inferred context. agy display names require
+explicit aliases and timing alone cannot establish completion. These changes
+have synthetic coverage only. Check deployed versions separately.
 
 ## Important invariants
 

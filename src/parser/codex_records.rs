@@ -75,6 +75,9 @@ impl ResponseUsage {
             .and_then(|_| p["resume_metadata"]["previous_turn_settings"]["model"].as_str())
             .filter(|s| !s.is_empty());
         if let Some(i) = self.last_record.filter(|i| *i < records.len()) {
+            if records[i].codex_response_model {
+                return;
+            }
             attribute(&mut records[i], raw, aliases, cov);
             if raw.is_none() {
                 self.pending = turn.map(|t| (i, t));
@@ -125,6 +128,9 @@ impl ResponseUsage {
         if reported != canonical(usage)?.total()? {
             return Err(Error("unclassified_response_total"));
         }
+        if reported > 0 {
+            out.codex_turns.insert(hash(turn_id.as_bytes()));
+        }
         for name in ["turn_token_usage", "thread_token_usage"] {
             let cumulative = codex_usage(&p[name], cov)?;
             if usage.iter().zip(cumulative).any(|(a, b)| *a > b) {
@@ -174,6 +180,15 @@ impl ResponseUsage {
                 return Err(Error("conflicting_response_replay"));
             }
             let previous = &mut records[old.1];
+            if let Some(raw) = own_model {
+                let model_key = hash(raw.as_bytes());
+                if previous.codex_response_model && previous.model_key != model_key {
+                    return Err(Error("conflicting_response_replay"));
+                }
+                attribute(previous, Some(raw), context.aliases, cov);
+                previous.model_key = model_key;
+                previous.codex_response_model = true;
+            }
             if previous.event_time != string_event_second(&v["timestamp"]) {
                 previous.event_time = None;
             }
@@ -211,6 +226,7 @@ impl ResponseUsage {
             model: model(raw_model, context.aliases, cov),
             model_key: hash(raw_model.unwrap_or("").as_bytes()),
             message_key: None,
+            codex_response_model: own_model.is_some(),
             request_present: false,
             cache_write_uncertain: false,
             claude_usage_stage: 0,

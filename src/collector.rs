@@ -367,7 +367,7 @@ fn collect_inner(
         )
     });
     let mut backend_threads = BTreeSet::new();
-    let mut backend_turns = BTreeSet::new();
+    let mut backend_turns = BTreeMap::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
@@ -476,7 +476,12 @@ fn collect_inner(
             result
         };
         for record in &parsed.records {
-            if !resolver.permits(&record.model)
+            if (record.codex_response_model
+                && !matches!(
+                    config.sources[i].adapter.as_str(),
+                    "codex-jsonl" | "openclaw-codex-jsonl"
+                ))
+                || !resolver.permits(&record.model)
                 || (record.model != "unknown"
                     && !resolver.aliases.values().any(|v| v == &record.model)
                     && record.model_key != hash(record.model.as_bytes()))
@@ -489,9 +494,18 @@ fn collect_inner(
         }
         if config.sources[i].adapter == "openclaw-codex-jsonl" {
             if let Some(thread) = &parsed.codex_thread {
-                backend_threads.insert(thread.clone());
+                if parsed.records.iter().any(|r| r.tokens != Tokens::default()) {
+                    backend_threads.insert(thread.clone());
+                }
             }
-            backend_turns.extend(parsed.codex_turns.iter().cloned());
+            for turn in &parsed.codex_turns {
+                if backend_turns
+                    .insert(turn.clone(), parsed.codex_thread.clone())
+                    .is_some_and(|old| old != parsed.codex_thread)
+                {
+                    return Err(Error("conflicting_backend_linkage"));
+                }
+            }
         }
         if !parsed.records.is_empty() {
             if let Some(thread) = &parsed.codex_thread {
@@ -538,6 +552,33 @@ fn collect_inner(
                 if old.event_time != r.event_time {
                     old.event_time = None;
                 }
+                // One response can be replayed in another rollout or cache entry.
+                // Remove the discarded observation's unknown-model contribution.
+                let authoritative = old.codex_response_model || r.codex_response_model;
+                if parsed.coverage.response_usage_records > 0 {
+                    if old.codex_response_model
+                        && r.codex_response_model
+                        && old.model_key != r.model_key
+                    {
+                        return Err(Error("conflicting_response_replay"));
+                    }
+                    let discarded_unknown = if r.codex_response_model {
+                        let unknown = old.model == "unknown";
+                        old.model.clone_from(&r.model);
+                        old.model_key.clone_from(&r.model_key);
+                        old.codex_response_model = true;
+                        unknown
+                    } else {
+                        r.model == "unknown"
+                    };
+                    if discarded_unknown {
+                        status.coverage.unknown_model_records = status
+                            .coverage
+                            .unknown_model_records
+                            .checked_sub(1)
+                            .ok_or(Error("invalid_cache_projection"))?;
+                    }
+                }
                 if config.sources[i].adapter == "claude-jsonl" {
                     parser::merge_claude(old, r.clone(), &mut status.coverage)?;
                 } else if old.messages != r.messages
@@ -545,7 +586,7 @@ fn collect_inner(
                     || old.day != r.day
                     || old.hour != r.hour
                     || old.execution_role != r.execution_role
-                    || old.model_key != r.model_key
+                    || (!authoritative && old.model_key != r.model_key)
                     || old.backend != r.backend
                     || old.provider != r.provider
                     || old.time_basis != r.time_basis

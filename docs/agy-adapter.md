@@ -12,15 +12,17 @@ domain. No load-extension or provider SDK feature is enabled. The actual SQLite
 runtime version is returned in `sqlite_version` on snapshots/reports containing a
 SQLite source; do not infer it from the system Python or sqlite CLI.
 
-Each scan opens a readonly, non-immutable connection with query_only and
+Each uncached scan opens a readonly, non-immutable connection with query_only and
 trusted_schema disabled for untrusted schema functions, then uses a deferred
 read transaction. No journal-mode change, source checkpoint, backup/copy or
 extension loading occurs. Explicit path aliases are resolved before NOFOLLOW
 protects the final open. SQLite may require its normal WAL shared-memory/locking
 facilities; do not copy just the main DB or discard its WAL.
 
-SQLite sources bypass the file-metadata cache: committed WAL changes need not
-modify the main DB's length or mtime. JSONL caches still work. `bytes_read` for a
+agy and Hermes can reuse a quiescent database projection when file identity,
+metadata and a hash of the first 100 bytes match and no WAL, SHM or rollback
+journal is present. Companion files force a fresh read of committed state.
+OpenClaw SQLite is always queried. `bytes_read` for a
 SQLite source counts selected BLOB payload bytes, not total physical disk IO.
 
 ## Field provenance
@@ -36,14 +38,19 @@ reverse-engineered mapping, not an official billing schema.
   without a supported total field is rejected.
 - Response identity #11 is hashed for deduplication; conflicting observations
   fail. Missing identity uses a file/index fallback and marks coverage.
-- Model #19 maps only through private model_aliases, otherwise unknown.
+- Model ID #19 follows the source naming policy. Only when it is absent or
+  blank may #21 supply a display name, and only through an explicit alias.
+  Automatic naming never applies to #21.
 - Time comes from native chatModel.#9.#4 or a unique steps association by
   response ID / generation index. Ambiguous joins remain unallocated. Session
   creation time and file mtime are never used as generation time substitutes.
 
-A usage row lacking both response ID and model may be an unfinished placeholder
-with prefilled counters. It is excluded from known tokens and recorded in
-`unclassified_usage_records`, not represented as a confirmed zero-use call.
+When response ID and model ID are both absent, positive output (including
+reasoning) or a positive usage #2 supports counting the call. Timing fields
+alone cannot establish completion. A lone prefilled #1 matching chat #3 with
+absent or empty #11/#12 increments `failed_call_records`. Other inconclusive
+rows increment `unclassified_usage_records`. Both exclude the row from known
+tokens and keep coverage incomplete.
 Unknown usage fields remain explicit in coverage. Malformed protobuf, duplicate
 singular fields, invalid integer encodings, missing required tables, corrupt DBs,
 and SQL/IO errors fail the collection, retaining the previous successful output.

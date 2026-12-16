@@ -18,20 +18,18 @@ schema fail collection. Main DB metadata never substitutes for reading WAL.
 
 Runtime `session.started` and `model.completed` records with `data.threadId`
 establish a `(session_id, run_id)` to backend-thread mapping. A transcript's
-`message.__openclaw.runId` selects that mapping. If its thread exists in the
-configured dedicated logs, the transcript is an excluded mirror. Otherwise it
-is unclassified and `missing_backend_threads` reports the gap. Conflicting
-runtime linkage fails. `sourceSeq`, model names and current `session_windows`
-harness labels are not historical backend evidence. Runtime usage is counted
-only as diagnostic records, never added to transcript/backend totals.
+`message.__openclaw.runId` selects that mapping. For thread-only linkage, the dedicated
+thread must contain positive counted usage. Empty threads are missing backend
+evidence and contribute to `missing_backend_threads`. Runtime usage itself
+is diagnostic only. Conflicting runtime linkage fails.
 
-Since p2b-18, a transcript without a runtime mapping is also an excluded mirror
-when `__openclaw.mirrorOrigin` is `codex-app-server` and `mirrorIdentity` begins
-with a well-formed turn UUID (`<uuid>:...`) that appears as a `turn_id` in the
-dedicated backend logs. On the qualification host all 487 token-bearing mirror
-turns were found in the backend logs, with mirror totals equal to or lower than
-the backend's. A truncated identity, an unknown turn or another origin stays
-unclassified. A `provider=openclaw`, `model=delivery-mirror` echo with all-zero
+In p2b-20, a `codex-app-server` mirror needs a valid `<turn UUID>:<kind>...`
+identity and positive usage on that turn in the dedicated logs. A response
+uses its own turn ID. A legacy count contributes evidence only after replay,
+fork and delta checks. Context, task start and zero increments alone supply
+no proof. When a runtime mapping also exists the metered turn must belong
+to that thread. Insufficient evidence leaves the transcript unclassified.
+A `provider=openclaw`, `model=delivery-mirror` echo with all-zero
 usage is a mirror; any nonzero count on it stays unclassified.
 
 For messages without Codex linkage, the qualified non-Codex transport APIs are
@@ -48,7 +46,7 @@ RFC3339 or epoch milliseconds; no database creation-time or file-mtime fallback
 is used. A session-scoped idempotency key deduplicates replay; otherwise the
 source-file/session/sequence identifies the event. Conflicting replay fails.
 API is retained as `backend`, provider as an opaque `provider-` hash label, and
-model only via the configured controlled aliases. No raw provider/model strings,
+model according to the source naming policy. No raw provider strings,
 run IDs, thread IDs, body text or tool arguments enter snapshots or diagnostics.
 
 Eleven synthetic actual-path tests cover JSON/Zstd mapping, dedicated source order

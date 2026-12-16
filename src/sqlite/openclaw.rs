@@ -76,7 +76,7 @@ pub fn parse_file(
         &ModelResolver::default_for(aliases),
         file_key,
         backend_threads,
-        &BTreeSet::new(),
+        &BTreeMap::new(),
     )
 }
 pub fn parse_file_with_policy(
@@ -84,7 +84,7 @@ pub fn parse_file_with_policy(
     aliases: &ModelResolver<'_>,
     file_key: &str,
     backend_threads: &BTreeSet<String>,
-    backend_turns: &BTreeSet<String>,
+    backend_turns: &BTreeMap<String, Option<String>>,
 ) -> Result<(Parsed, u64)> {
     let mut conn = open_readonly(path)?;
     let tx = conn
@@ -175,29 +175,29 @@ pub fn parse_file_with_policy(
             out.coverage.usage_records += 1;
             let t = tokens(usage)?;
             let sid: String = row.get(0).map_err(|_| Error("invalid_sqlite_field"))?;
-            let run = m["__openclaw"]["runId"].as_str();
-            if let Some(thread) = run.and_then(|r| runs.get(&(sid.clone(), r.to_string()))) {
-                if backend_threads.contains(thread) {
+            let oc = &m["__openclaw"];
+            let thread = oc["runId"]
+                .as_str()
+                .and_then(|r| runs.get(&(sid, r.to_string())));
+            // A named turn requires counted usage in that turn. A runtime
+            // mapping must agree, even if the thread has other metered turns.
+            if oc["mirrorOrigin"] == "codex-app-server" || thread.is_some() {
+                let metered = if oc["mirrorOrigin"] == "codex-app-server" {
+                    oc["mirrorIdentity"]
+                        .as_str()
+                        .and_then(|id| id.split_once(':'))
+                        .filter(|(turn, kind)| is_uuid(turn) && !kind.is_empty())
+                        .and_then(|(turn, _)| backend_turns.get(&hash(turn.as_bytes())))
+                        .is_some_and(|owner| thread.is_none() || owner.as_ref() == thread)
+                } else {
+                    thread.is_some_and(|id| backend_threads.contains(id))
+                };
+                if metered {
                     out.coverage.mirrored_usage_records += 1;
                 } else {
                     out.coverage.unclassified_usage_records += 1;
                 }
                 continue;
-            }
-            // Without a runtime event, a Codex app-server mirror still names its
-            // turn: `<turn uuid>:<kind>...`. Only a turn present in the dedicated
-            // backend logs proves the usage is already counted there.
-            let oc = &m["__openclaw"];
-            if oc["mirrorOrigin"] == "codex-app-server" {
-                let turn = oc["mirrorIdentity"]
-                    .as_str()
-                    .and_then(|id| id.split_once(':'))
-                    .map(|(turn, _)| turn)
-                    .filter(|t| is_uuid(t));
-                if turn.is_some_and(|t| backend_turns.contains(&hash(t.as_bytes()))) {
-                    out.coverage.mirrored_usage_records += 1;
-                    continue;
-                }
             }
             // OpenClaw's own delivery echo of an already-sent message: a mirror
             // with no usage of its own. Any nonzero count stays unclassified.
@@ -238,6 +238,7 @@ pub fn parse_file_with_policy(
                 model,
                 model_key: hash(raw_model.as_bytes()),
                 message_key: None,
+                codex_response_model: false,
                 request_present: false,
                 cache_write_uncertain: false,
                 claude_usage_stage: 0,

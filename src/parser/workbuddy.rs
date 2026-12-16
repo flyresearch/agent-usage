@@ -228,6 +228,7 @@ pub(super) fn parse(mut reader: impl BufRead, aliases: &ModelResolver<'_>) -> Re
             model: model(raw_model, aliases, &mut out.coverage),
             model_key: hash(raw_model.unwrap_or("").as_bytes()),
             message_key: None,
+            codex_response_model: false,
             request_present: false,
             cache_write_uncertain: false,
             claude_usage_stage: 0,

@@ -404,3 +404,67 @@ fn zero_usage_delivery_echo_is_not_a_gap_but_nonzero_is() {
         (1, 1)
     );
 }
+
+#[test]
+fn empty_backend_and_other_turns_do_not_prove_mirrors() {
+    let d = tempfile::tempdir().unwrap();
+    let path = d.path().join("a.db");
+    let c = db(&path);
+    runtime(&c, "thread");
+    let mut linked = mirror(&format!("{TURN}:assistant"));
+    linked["message"]["__openclaw"]["runId"] = json!("run");
+    add(&c, 1, &linked, false);
+    add(&c, 2, &mirror(&format!("{TURN}:assistant")), true);
+    let mut cfg = config(&path);
+    backend_with_turn(d.path(), &mut cfg);
+    let file = d.path().join("backend/a.jsonl");
+    let original = std::fs::read_to_string(&file).unwrap();
+    let start = original.lines().take(2).collect::<Vec<_>>().join("\n");
+    let count = original.lines().last().unwrap();
+    let task = json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"different"}});
+    let cache = d.path().join("cache");
+    for (data, total, matched) in [
+        (format!("{start}\n"), 0, false),
+        (format!("{start}\n{task}\n{count}\n"), 110, false),
+        (original, 110, true),
+    ] {
+        std::fs::write(&file, data).unwrap();
+        for hits in [0, 1] {
+            let s = collect(&cfg, Some(&cache)).unwrap();
+            let oc = &s.sources[0].coverage;
+            assert_eq!(s.sources[1].cache_hits, hits);
+            assert_eq!(s.totals.total().unwrap(), total);
+            assert_eq!(oc.missing_backend_threads, u64::from(total == 0));
+            assert_eq!(oc.mirrored_usage_records, if matched { 2 } else { 0 });
+            assert_eq!(oc.unclassified_usage_records, if matched { 0 } else { 2 });
+            assert_eq!(s.coverage_complete, matched);
+        }
+    }
+}
+
+#[test]
+fn only_positive_response_usage_proves_its_own_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = dir.path().join("test.db");
+    let conn = db(&db_path);
+    add(&conn, 1, &mirror(&format!("{TURN}:assistant")), false);
+    let mut cfg = config(&db_path);
+    backend_with_turn(dir.path(), &mut cfg);
+    for input in [0, 100] {
+        let u = json!({"input_tokens":input,"output_tokens":0,"total_tokens":input});
+        let event = json!({"type":"token_usage_record","timestamp":"2026-01-01T00:00:00Z","payload":{
+            "thread_id":"thread","turn_id":TURN,"response_id":"one","session_id":"session","root_turn_id":TURN,
+            "model":"synthetic","usage":u,"turn_token_usage":u,"thread_token_usage":u}});
+        std::fs::write(dir.path().join("backend/a.jsonl"), format!("{event}\n")).unwrap();
+        let s = collect(&cfg, None).unwrap();
+        assert_eq!(
+            s.sources[0].coverage.mirrored_usage_records,
+            u64::from(input > 0)
+        );
+        assert_eq!(
+            s.sources[0].coverage.unclassified_usage_records,
+            u64::from(input == 0)
+        );
+        assert_eq!(s.totals.total().unwrap(), input);
+    }
+}
