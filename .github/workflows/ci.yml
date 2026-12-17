@@ -18,6 +18,6 @@ jobs:
       - run: cargo +1.91.1 fmt --check
       - run: cargo +1.91.1 test --locked
       - run: cargo +1.91.1 clippy --locked --all-targets -- -D warnings
-      - name: Trial audit checks
+      - name: Trial and fleet version audit checks
         if: runner.os == 'Linux'
-        run: python3 -m unittest discover -s tests -p 'test_trial_audit.py'
+        run: python3 -m unittest discover -s tests -p 'test_*.py'

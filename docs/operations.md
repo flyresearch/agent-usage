@@ -37,7 +37,9 @@ configuration fingerprints from invalidating each other's cache.
 1. Inventory every configured executable, source config and cache path privately.
    Resolve aliases on the source machine. Compare `config-id --config PRIVATE_CONFIG`
    for each executable. This checks identity only. Read `parser_version` from
-   a full collection or the embedded host snapshot, not from `config-id`.
+   a full collection or the embedded host snapshot. Recent binaries also
+   expose `--version` without collecting. Neither version string identifies
+   a unique build.
 2. Before upgrading, save each distinct executable and its cache, the source and
    fleet configs, and a consistent backup of each coordinator store. Verify a
    candidate with a separate cache. For a bundled binary, preserve and verify
@@ -57,6 +59,35 @@ configuration fingerprints from invalidating each other's cache.
 An upgrade can leave one coordinator fresh on an older parser. The p2b-20
 rollout reproduced this with two entry points. After aligning them, alternating
 and scheduled refreshes retained cache hits on both coordinators.
+
+## Daily version audit
+
+Run this once a day and after each rollout on a coordinator with one local
+host. Use the same account, SSH aliases and known hosts as the app. Keep the
+configuration, approved baseline and output in private directories outside Git.
+
+```sh
+python3 scripts/check-fleet-versions.py --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB --baseline PRIVATE_BASELINE --output PRIVATE_REPORT
+```
+
+The baseline is a JSON object with `collector_version`, `parser_version` and
+`hosts` keyed by fleet host ID. Each host needs `collector`, the lowercase
+SHA-256 of the approved executable at that host's fleet entry point. Optional
+`extra` entries map a short label to `path` and `sha256`. Include every additional
+SSH or app-owned collector path used by other centers, each UI executable and
+the Mac bundle's Info.plist. Use absolute paths on the source host. Compute
+hashes from tested artifacts after signing, separately per platform and package.
+Record the reviewed revisions alongside the baseline. Never regenerate it
+from unchecked installed files. Review it whenever routing or installations change.
+
+The check hashes files in place, executes only the pinned local coordinator's
+`fleet-report` and never starts a refresh or installs software. A zero exit
+requires matching files, matching snapshot versions and fresh snapshots for
+every host. Inspect `checked_at` to detect missed runs. Investigate
+`mismatch`, `missing`, `unavailable`, `not_configured` and `untracked` separately.
+For an offline host, restore connectivity and rerun before diagnosing drift.
+Review the other centers' own reports after each deployment. This checks the
+approved rollout, not whether a new upstream commit has been published.
 
 ## Store compatibility
 
