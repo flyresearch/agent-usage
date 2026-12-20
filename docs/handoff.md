@@ -12,6 +12,10 @@ Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Cho
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
 
+## Next parser revision
+
+Use `r24` for the next parser change that requires a revision bump, then increment globally without resetting. Keep `p2b-23` until that change to avoid a naming-only cache rebuild. See the [versioning rules](development-plan.md#版本命名与升级规则).
+
 ## Parser p2b-23
 
 Rebuilds file projections for OpenCode migration and fork matching, Grok prompt/event replay and call-count validation, Kimi Code request identity and mirror diagnostics, and VS Code Copilot chat spans. Snapshot schema stays at v1. See [accounting](data-contract.md) and [regression tests](../tests/harness.rs).

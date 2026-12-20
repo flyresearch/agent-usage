@@ -20,6 +20,22 @@
 
 已评估固定 tokscale-core revision `fcb85923e5544488f98001cfa390740d0009b9da` 的本地 parser。该版本来自 Syrtis v2.7.0 调查基线，不代表可以原样满足全部来源。已完成许可证、依赖和 parser 接口审查。本轮采用窄范围规则适配，未引入整个引擎；原因与行为差异见 [依赖评估](dependency-review.md)。collector 已在 macOS arm64/x86_64、Linux aarch64 和 Windows x86_64 GNU 上运行；UI 复用独立 Syrtis fork 的原版 target。
 
+## 版本命名与升级规则
+
+当前源码为 `Collector 0.1.0 · Parser p2b-23`。**下一次需要升级解析器时使用 `r24`**，随后依次为 `r25`、`r26`。修订号全局递增，跨开发阶段和 Collector 大版本都不重置。历史快照、验收记录和旧版本名保留原样。
+
+| 标识 | 用途 | 何时升级 |
+|---|---|---|
+| Collector · `collector_version` | [Cargo.toml](../Cargo.toml) 中的软件版本，采用 SemVer | 发布时按兼容性和功能变化选择主版本、次版本或补丁版本 |
+| Parser · `parser_version` | [PARSER_VERSION](../src/protocol.rs) 标识解析、计量和缓存规则 | 新增 Harness、修复漏计或重计、改变 Token 分类、模型归属、去重规则，或旧缓存无法安全复用时递增 |
+| Snapshot Schema · 当前 v1 | 快照数据结构 | 按快照协议兼容性独立演进 |
+| Fleet Store Schema · 当前 v3 | 汇总端存储结构 | 按数据库迁移需要独立演进 |
+| Build · Git 提交号 | 追溯构建源码 | 诊断时可显示短提交号，部署核验仍按[运维流程](operations.md)比对产物哈希 |
+
+例如，新增 Harness 可将 Collector 从 `0.1.0` 升至 `0.2.0`，同时将 Parser 升至 `r24`。修复重复计量通常升级 Collector 补丁版本，并递增 Parser 修订号。纯性能优化、CLI 交互调整若保持结果和缓存兼容，沿用原修订号。仅改 UI、文档或测试时，两者均不变。
+
+[采集器](../src/collector.rs)按修订号精确匹配缓存，改名也会触发重建，因此不单独为更名升级。所有适配器暂共用一个修订号。若全量重建成本成为瓶颈，再按实测结果评估分适配器版本。
+
 ## 当前交付与待办
 
 | 阶段 | 已实现并验证的范围 | 仍需验证或开发 |
