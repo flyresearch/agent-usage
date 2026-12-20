@@ -72,6 +72,28 @@ Read matched, errors, changed, and oracle_unqualified separately. The Python ora
 
 Cold/warm performance depends on the selected corpus and filesystem. Measure your own environment; this repository keeps private per-host measurements, inventories and performance traces outside Git.
 
+## r25 fleet validation
+
+On 2026-12-20, collector `e98adb7` passed qualification on seven hosts
+across macOS arm64 and x86_64, Linux aarch64 and Windows x86_64. Each
+candidate ran against a separate cache before installation. All three
+coordinators subsequently reported seven fresh, included hosts with matching
+configuration identities and parser revisions. The [version audit](operations.md#daily-version-audit)
+verified all 15 expected file hashes against tested artifacts.
+
+Pi and OpenCode were enabled on the two hosts with existing histories.
+Local inference checks covered a first turn, continuation, a read tool call
+and a fork. Both harnesses recorded five model calls each. Collected token
+deltas matched the provider totals, including after replay of fork history.
+The live OpenCode test exercised the SQLite `message` table. Coverage of
+`session_message` still relies on synthetic tests.
+
+At verification time no included row had an unknown model. Historical
+coverage remained partial. Failed calls, unclassified records and expired
+prices still require separate interpretation. Installed macOS report checks
+used the same active rates as the UI. Machine identities, configuration,
+usage data and rollback artifacts remain outside this repository.
+
 ## Remaining boundaries
 
 Full upstream-engine parity, broader historical formats and byte-level
