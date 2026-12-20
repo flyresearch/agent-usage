@@ -137,16 +137,7 @@ pub fn summary(snapshot: &Snapshot) -> Result<Value> {
         {
             return Err(Error("invalid_snapshot"));
         }
-        if ![
-            "codex",
-            "claude",
-            "agy",
-            "hermes",
-            "openclaw",
-            "workbuddy",
-            "dsh",
-        ]
-        .contains(&row.agent.as_str())
+        if !crate::discover::known_agent(&row.agent)
             || !label(&row.model)
             || !snapshot
                 .sources

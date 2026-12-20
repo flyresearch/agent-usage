@@ -153,6 +153,24 @@ fn is_dsh_log_file(path: &Path) -> bool {
 }
 
 fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
+    let name = path.file_name().and_then(OsStr::to_str);
+    let chat = path.parent().and_then(Path::file_name) == Some(OsStr::new("chats"));
+    match adapter {
+        "kimi-jsonl" => return name == Some("wire.jsonl"),
+        "grok-jsonl" => return name == Some("updates.jsonl"),
+        "qwen-jsonl" => return chat && path.extension() == Some(OsStr::new("jsonl")),
+        "gemini-chats" => {
+            return chat
+                && matches!(
+                    path.extension().and_then(OsStr::to_str),
+                    Some("json" | "jsonl")
+                )
+        }
+        _ => (),
+    }
+    if adapter == "opencode-json" {
+        return path.extension() == Some(OsStr::new("json"));
+    }
     if adapter == "dsh-jsonl" {
         return is_dsh_log_file(path);
     }
@@ -180,18 +198,7 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
         if !label(&s.id) || !ids.insert(&s.id) || s.paths.is_empty() {
             return Err(Error("invalid_source_config"));
         }
-        if ![
-            "codex-jsonl",
-            "claude-jsonl",
-            "workbuddy-jsonl",
-            "dsh-jsonl",
-            "agy-sqlite",
-            "hermes-sqlite",
-            "openclaw-sqlite",
-            "openclaw-codex-jsonl",
-        ]
-        .contains(&s.adapter.as_str())
-        {
+        if crate::activity::agent(&s.adapter) == "unknown" {
             return Err(Error("unsupported_adapter"));
         }
         for path in &s.paths {
@@ -205,7 +212,9 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
                     Error("source_unreadable")
                 }
             })?;
-            if ["hermes-sqlite", "openclaw-sqlite"].contains(&s.adapter.as_str()) && !p.is_file() {
+            if ["hermes-sqlite", "openclaw-sqlite", "opencode-sqlite"].contains(&s.adapter.as_str())
+                && !p.is_file()
+            {
                 return Err(Error("source_must_be_database_file"));
             }
             if !(p.is_dir() || s.adapter.ends_with("-sqlite") && p.is_file()) {
@@ -391,6 +400,7 @@ fn collect_inner(
     let mut backend_threads = BTreeSet::new();
     let mut backend_turns = BTreeMap::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
+    let mut opencode_sources = BTreeMap::new();
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
         vec![BTreeMap::new(); config.sources.len()];
@@ -459,6 +469,7 @@ fn collect_inner(
                     "hermes-sqlite" => {
                         crate::sqlite::hermes::parse_file_with_policy(&path, &resolver, &key)?
                     }
+                    "opencode-sqlite" => crate::parser::opencode::database(&path, &resolver)?,
                     "openclaw-sqlite" => crate::sqlite::openclaw::parse_file_with_policy(
                         &path,
                         &resolver,
@@ -571,7 +582,13 @@ fn collect_inner(
                     r.request_present,
                 )?;
             }
-            let rk = (i, r.key.clone());
+            // Migration may leave both legacy JSON and database copies on disk.
+            let owner = if crate::activity::agent(&config.sources[i].adapter) == "opencode" {
+                *opencode_sources.entry(r.key.clone()).or_insert(i)
+            } else {
+                i
+            };
+            let rk = (owner, r.key.clone());
             if let Some(old) = records.get_mut(&rk) {
                 if old.event_time != r.event_time {
                     old.event_time = None;
@@ -634,6 +651,21 @@ fn collect_inner(
         }
     }
     *active_source = None;
+    for (source, status) in config.sources.iter().zip(&mut statuses) {
+        if status.files == 0
+            && matches!(
+                source.adapter.as_str(),
+                "opencode-json"
+                    | "pi-jsonl"
+                    | "kimi-jsonl"
+                    | "qwen-jsonl"
+                    | "grok-jsonl"
+                    | "gemini-chats"
+            )
+        {
+            status.coverage.unclassified_usage_records = 1;
+        }
+    }
     let activity = crate::activity::project(config, &records, &statuses, Utc::now().timestamp())?;
     type GroupKey = (
         usize,
@@ -650,8 +682,10 @@ fn collect_inner(
         BTreeMap::new();
     let mut totals = Tokens::default();
     for ((i, _), r) in records {
-        if config.sources[i].adapter != "hermes-sqlite"
-            && r.messages != MessageCount::default()
+        if !matches!(
+            config.sources[i].adapter.as_str(),
+            "hermes-sqlite" | "grok-jsonl"
+        ) && r.messages != MessageCount::default()
             && r.messages != MessageCount::one()
         {
             return Err(Error("invalid_cache_projection"));
@@ -745,17 +779,7 @@ fn collect_inner(
             )| {
                 Row {
                     source_id: config.sources[i].id.clone(),
-                    agent: match config.sources[i].adapter.as_str() {
-                        "codex-jsonl" => "codex",
-                        "claude-jsonl" => "claude",
-                        "workbuddy-jsonl" => "workbuddy",
-                        "dsh-jsonl" => "dsh",
-                        "agy-sqlite" => "agy",
-                        "hermes-sqlite" => "hermes",
-                        "openclaw-sqlite" | "openclaw-codex-jsonl" => "openclaw",
-                        _ => unreachable!(),
-                    }
-                    .into(),
+                    agent: crate::activity::agent(&config.sources[i].adapter).into(),
                     model,
                     day,
                     hour,

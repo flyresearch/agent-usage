@@ -91,7 +91,72 @@ const CANDIDATES: &[CandidateSpec] = &[
         rel_paths: &[".dsh/sessions"],
         env_dirs: &[("DSH_HOME", "sessions")],
     },
+    CandidateSpec {
+        id: "opencode",
+        adapter: "opencode-sqlite",
+        kind: EntryKind::File,
+        rel_paths: &[
+            ".local/share/opencode/opencode.db",
+            ".local/share/opencode/opencode-next.db",
+        ],
+        env_dirs: &[
+            ("XDG_DATA_HOME", "opencode/opencode.db"),
+            ("XDG_DATA_HOME", "opencode/opencode-next.db"),
+        ],
+    },
+    CandidateSpec {
+        id: "opencode-legacy",
+        adapter: "opencode-json",
+        kind: EntryKind::Directory,
+        rel_paths: &[".local/share/opencode/storage/message"],
+        env_dirs: &[("XDG_DATA_HOME", "opencode/storage/message")],
+    },
+    CandidateSpec {
+        id: "pi",
+        adapter: "pi-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".pi/agent/sessions"],
+        env_dirs: &[("PI_CODING_AGENT_DIR", "sessions")],
+    },
+    CandidateSpec {
+        id: "kimi",
+        adapter: "kimi-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".kimi/sessions", ".kimi-code/sessions"],
+        env_dirs: &[
+            ("KIMI_CODE_HOME", "sessions"),
+            ("KIMI_SHARE_DIR", "sessions"),
+        ],
+    },
+    CandidateSpec {
+        id: "qwen",
+        adapter: "qwen-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".qwen/projects"],
+        env_dirs: &[],
+    },
+    CandidateSpec {
+        id: "grok",
+        adapter: "grok-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".grok/sessions"],
+        env_dirs: &[],
+    },
+    CandidateSpec {
+        id: "gemini",
+        adapter: "gemini-chats",
+        kind: EntryKind::Directory,
+        rel_paths: &[".gemini/tmp"],
+        env_dirs: &[],
+    },
 ];
+
+pub(crate) fn known_agent(name: &str) -> bool {
+    name != "unknown"
+        && CANDIDATES
+            .iter()
+            .any(|s| crate::activity::agent(s.adapter) == name)
+}
 
 pub fn resolve_default_home() -> Result<PathBuf> {
     if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {

@@ -13,6 +13,13 @@ pub fn agent(adapter: &str) -> &'static str {
         "agy-sqlite" => "agy",
         "hermes-sqlite" => "hermes",
         "openclaw-sqlite" | "openclaw-codex-jsonl" => "openclaw",
+        "opencode-sqlite" => "opencode",
+        "opencode-json" => "opencode",
+        "pi-jsonl" => "pi",
+        "kimi-jsonl" => "kimi",
+        "qwen-jsonl" => "qwen",
+        "grok-jsonl" => "grok",
+        "gemini-chats" => "gemini",
         _ => "unknown",
     }
 }
@@ -143,16 +150,7 @@ pub fn validate(value: &RecentActivity, snapshot: &Snapshot) -> Result<()> {
     for bucket in &value.buckets {
         if bucket.timestamp <= start
             || bucket.timestamp > value.as_of
-            || ![
-                "codex",
-                "claude",
-                "agy",
-                "hermes",
-                "openclaw",
-                "workbuddy",
-                "dsh",
-            ]
-            .contains(&bucket.agent.as_str())
+            || !crate::discover::known_agent(&bucket.agent)
             || !seen.insert((bucket.timestamp, &bucket.agent))
         {
             return Err(Error("invalid_snapshot"));

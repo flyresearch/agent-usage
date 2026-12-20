@@ -52,3 +52,7 @@ P2b 引入固定 rusqlite 0.40.2（MIT），bundled libsqlite3-sys 0.38.2（许�
 ## Zstd event decoding
 
 The OpenClaw adapter and compressed Codex rollout reader use crates.io `zstd = 0.13.3` (MIT), pinned in Cargo.toml and Cargo.lock. Published crate provenance is zstd-rs revision `52e9d41a645fb49edcf1ed3df765f380dbcf13b2`. Locked transitive bindings are zstd-safe 7.3.0 and zstd-sys 2.1.1+zstd.1.5.7 (BSD-3-Clause), the latter from revision `9167d35a0d9bfdd7ce2c983c0cdc56acbdab6526`; bundled upstream Zstandard is 1.5.7. Licenses are retained under third_party/zstd, third_party/zstd-safe, and third_party/zstd-sys. Default Rust features are disabled; there is no dynamic extension loading, dictionary builder or provider initialization. OpenClaw event decoding enforces a 16 MiB cap. Codex JSONL uses streaming decompression. No private probe code was copied into the adapter.
+
+## Additional harness formats
+
+Reviewed the on-disk formats in [tokscale-core sessions](https://github.com/Nanako0129/tokscale-core/tree/2d64ec420e696486278e2190d1a1cef663008589/src/sessions) at the UI gitlink `2d64ec420e696486278e2190d1a1cef663008589` (MIT, Junho Yeo, attribution above). Independently implemented OpenCode, Pi, Kimi, Qwen, Grok and Gemini projections. No upstream scanner, configuration lookup, fallback model, filesystem time fallback or provider code is linked. Grok uses recorded totals to check reasoning overlap.

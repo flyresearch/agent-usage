@@ -69,3 +69,10 @@ session source（明确的 CLI/IDE/exec/appServer 或 subagent 来源）。不�
 Token 的十分钟平均速率，包含输入、缓存和输出，不表示模型生成速度。
 未知事件时间、区间汇总、不完整记录和旧版本缺字段均保持覆盖限制；不得用
 每日总量或上下文窗口水位推算速率。详见 [近期活动协议](recent-activity.md)。
+
+## p2b-22 本地来源
+
+- OpenCode 使用消息 ID 跨旧 JSON 和两代 SQLite 表去重。相同身份的不同计数拒绝采集。缺少共同 ID 的 fork 无法可靠合并。input、output、reasoning 和 cache.read/write 独立。
+- Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。Kimi 使用 StatusUpdate.token_usage 或 turn 级 usage.record，忽略 step.end 镜像。旧日志未记录模型时保持 unknown。
+- Qwen 和 Gemini 在 total 可用时核对缓存是否已含在输入中。没有 total 时 Qwen 按 prompt 已含缓存，Gemini 有缓存时保留缺口。tool 归入输入，thoughts 独立。Gemini JSONL 同一文件的同 ID 更新保留末次，拒绝总数回退。
+- Grok 只计 turn_completed.usage。modelUsage 必须与父计数核平，modelCalls 用于调用数。根据 totalTokens 判断 reasoning 是否已包含在 output 中。上下文计数不替代用量。

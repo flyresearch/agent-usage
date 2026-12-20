@@ -1,7 +1,12 @@
 //! Strict local usage projection. Count-selection rules reviewed against the
 //! MIT tokscale-core pin in docs/dependency-review.md; no upstream IO/init code.
+mod chats;
 mod codex_records;
 mod dsh;
+mod grok;
+mod metered;
+pub(crate) mod opencode;
+mod sessions;
 mod workbuddy;
 use crate::protocol::*;
 use chrono::{DateTime, FixedOffset, Timelike};
@@ -292,6 +297,15 @@ pub fn parse_with_policy(
     aliases: &ModelResolver<'_>,
     file_key: &str,
 ) -> Result<Parsed> {
+    if matches!(
+        adapter,
+        "pi-jsonl" | "kimi-jsonl" | "qwen-jsonl" | "gemini-chats" | "grok-jsonl"
+    ) {
+        return sessions::parse(reader, adapter, aliases);
+    }
+    if adapter == "opencode-json" {
+        return opencode::legacy(reader, aliases);
+    }
     if adapter == "workbuddy-jsonl" {
         return workbuddy::parse(reader, aliases);
     }
