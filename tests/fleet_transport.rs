@@ -16,6 +16,12 @@ fn host(executable: &Path, config: &Path) -> HostConfig {
         },
     }
 }
+// These tests write executable shell fixtures. On Unix a concurrent fork
+// can inherit a writable descriptor until exec and briefly cause ETXTBSY.
+// Serialize only this test binary's fixture writers and subprocess launches.
+#[cfg(unix)]
+static FIXTURE_SPAWN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(unix)]
 fn script(path: &Path, body: &str) {
     use std::os::unix::fs::PermissionsExt;
@@ -24,6 +30,8 @@ fn script(path: &Path, body: &str) {
 }
 #[test]
 fn actual_collector_invocation_returns_valid_snapshot_and_checks_identity() {
+    #[cfg(unix)]
+    let _guard = FIXTURE_SPAWN.lock().unwrap();
     let d = tempfile::tempdir().unwrap();
     let logs = d.path().join("logs");
     fs::create_dir(&logs).unwrap();
@@ -54,6 +62,7 @@ fn actual_collector_invocation_returns_valid_snapshot_and_checks_identity() {
 #[cfg(unix)]
 #[test]
 fn timeout_and_broken_protocol_are_bounded() {
+    let _guard = FIXTURE_SPAWN.lock().unwrap();
     let d = tempfile::tempdir().unwrap();
     let exe = d.path().join("collector");
     let cfg = d.path().join("config");
@@ -79,6 +88,7 @@ fn timeout_and_broken_protocol_are_bounded() {
 #[cfg(unix)]
 #[test]
 fn posix_remote_paths_are_literal_even_with_shell_metacharacters() {
+    let _guard = FIXTURE_SPAWN.lock().unwrap();
     let d = tempfile::tempdir().unwrap();
     let exe = d.path().join("collector ' $() ;");
     script(&exe, "printf '%s\\n' \"$@\"");
