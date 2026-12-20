@@ -406,7 +406,8 @@ fn collect_inner(
     let mut backend_threads = BTreeSet::new();
     let mut backend_turns = BTreeMap::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
-    let mut opencode_sources = BTreeMap::new();
+    let mut grok_replays = BTreeMap::<usize, parser::grok::Replays>::new();
+    let mut opencode = parser::opencode::History::default();
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
         vec![BTreeMap::new(); config.sources.len()];
@@ -561,6 +562,12 @@ fn collect_inner(
                 }
             }
         }
+        if crate::activity::agent(&config.sources[i].adapter) == "opencode" {
+            opencode.observe(&parsed)?;
+        }
+        if config.sources[i].adapter == "grok-jsonl" {
+            grok_replays.entry(i).or_default().observe(&parsed)?;
+        }
         add_coverage(&mut status.coverage, &parsed.coverage)?;
         for original in &parsed.records {
             let mut attributed = original.clone();
@@ -593,7 +600,7 @@ fn collect_inner(
             }
             // Migration may leave both legacy JSON and database copies on disk.
             let owner = if crate::activity::agent(&config.sources[i].adapter) == "opencode" {
-                *opencode_sources.entry(r.key.clone()).or_insert(i)
+                opencode.owner(&r.key, i)
             } else {
                 i
             };
@@ -658,6 +665,11 @@ fn collect_inner(
                 },
             );
         }
+    }
+    opencode.reconcile(&mut records);
+    for (source, replays) in grok_replays {
+        *active_source = Some(config.sources[source].id.clone());
+        replays.reconcile(source, &mut records)?;
     }
     *active_source = None;
     // Empty export locations provide no evidence of usage or of a real zero.

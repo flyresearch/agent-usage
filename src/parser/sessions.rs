@@ -5,11 +5,13 @@ pub(super) fn parse(
     mut reader: impl BufRead,
     adapter: &str,
     a: &ModelResolver<'_>,
+    file_key: &str,
 ) -> Result<Parsed> {
     let mut out = Parsed::default();
     let mut line = String::new();
     let mut session = None;
     let mut ide_models = BTreeMap::new();
+    let mut mirrors = Mirrors::default();
     let mut grok_state = grok::State::default();
     let mut chat = chats::Chat::default();
     if adapter == "gemini-chats" {
@@ -44,13 +46,15 @@ pub(super) fn parse(
                 "copilot-otel" => exports::copilot(&mut out, a, &v)?,
                 "antigravity-jsonl" => exports::ide(&mut out, a, &v, &mut ide_models)?,
                 "pi-jsonl" => pi(&mut out, a, &v, &mut session)?,
-                "kimi-jsonl" => kimi(&mut out, a, &v)?,
+                "kimi-jsonl" => kimi(&mut out, a, &v, file_key, &mut mirrors)?,
                 "qwen-jsonl" => chat.qwen(&mut out, a, &v)?,
                 "grok-jsonl" => grok_state.event(&mut out, a, &v)?,
                 _ => unreachable!(),
             }
         }
     }
+    out.coverage.unclassified_usage_records +=
+        mirrors.ends.difference(&mirrors.billed).count() as u64;
     if grok_state.pending {
         out.coverage.pending_files = 1
     }
@@ -136,7 +140,37 @@ fn pi(
     emit(out, a, key, text(&m["model"]), time, t, MessageCount::one())
 }
 
-fn kimi(out: &mut Parsed, a: &ModelResolver<'_>, v: &Value) -> Result<()> {
+#[derive(Default)]
+struct Mirrors {
+    ends: BTreeSet<String>,
+    billed: BTreeSet<String>,
+}
+
+// step.end can precede usage.record. Match within this wire only and never
+// treat an unpaired step as an additional billable call.
+fn mirror_key(v: &Value) -> Option<String> {
+    let ids = ["turnId", "requestId", "stepId", "messageId"].map(|k| &v[k]);
+    if !ids.iter().any(|id| valid_id(id)) {
+        return None;
+    }
+    Some(hash(
+        json!([v["sessionId"], v["agentId"], ids, v["usage"]])
+            .to_string()
+            .as_bytes(),
+    ))
+}
+
+fn valid_id(v: &Value) -> bool {
+    text(v).is_some() || v.is_u64()
+}
+
+fn kimi(
+    out: &mut Parsed,
+    a: &ModelResolver<'_>,
+    v: &Value,
+    file_key: &str,
+    mirrors: &mut Mirrors,
+) -> Result<()> {
     let m = &v["message"];
     let p = &m["payload"];
     let (u, key, model, time, fields) = if m["type"] == "StatusUpdate" {
@@ -168,17 +202,39 @@ fn kimi(out: &mut Parsed, a: &ModelResolver<'_>, v: &Value) -> Result<()> {
             out.coverage.unclassified_usage_records += 1;
             return Ok(());
         }
-        let id = ["eventId", "id", "messageId", "requestId", "turnId"]
-            .into_iter()
-            .find_map(|k| text(&v[k]));
-        if id.is_none() && v["time"].is_null() {
+        let ids = [
+            "eventId",
+            "id",
+            "messageId",
+            "requestId",
+            "turnId",
+            "stepId",
+        ]
+        .map(|k| &v[k]);
+        if !ids.iter().any(|id| valid_id(id)) && v["time"].is_null() {
             out.coverage.missing_identity_records += 1;
             return Ok(());
         }
+        if let Some(key) = mirror_key(v) {
+            mirrors.billed.insert(key);
+        }
+        let scope = if valid_id(&v["sessionId"]) {
+            v["sessionId"].clone()
+        } else {
+            json!(file_key)
+        };
+        let raw = text(&v["model"]);
+        let model = raw.map(|m| {
+            if a.aliases.contains_key(m) {
+                m
+            } else {
+                m.strip_prefix("kimi-code/").unwrap_or(m)
+            }
+        });
         (
             &v["usage"],
-            json!(["kimi-code", id, v["time"], v["model"]]),
-            text(&v["model"]),
+            json!(["kimi-code", scope, v["agentId"], ids, v["time"]]),
+            model,
             v["time"].clone(),
             [
                 "inputOther",
@@ -188,7 +244,13 @@ fn kimi(out: &mut Parsed, a: &ModelResolver<'_>, v: &Value) -> Result<()> {
             ],
         )
     } else {
-        if v["type"] != "step.end" && (!v["usage"].is_null() || !p["token_usage"].is_null()) {
+        if v["type"] == "step.end" && !v["usage"].is_null() {
+            if let Some(key) = mirror_key(v) {
+                mirrors.ends.insert(key);
+            } else {
+                out.coverage.unclassified_usage_records += 1;
+            }
+        } else if !v["usage"].is_null() || !p["token_usage"].is_null() {
             out.coverage.unclassified_usage_records += 1
         }
         return Ok(());

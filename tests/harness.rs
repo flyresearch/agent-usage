@@ -240,3 +240,200 @@ fn harness_discovery_filters_and_pending_tail() {
         1
     );
 }
+
+fn repeated_scan(adapter: &str, files: &[(&str, Vec<serde_json::Value>)]) -> Result<Snapshot> {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("logs");
+    for (name, rows) in files {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(
+            file,
+            rows.iter().map(|v| format!("{v}\n")).collect::<String>(),
+        )
+        .unwrap();
+    }
+    let c = config(&root, adapter);
+    let cache = dir.path().join("cache");
+    let first = collect(&c, Some(&cache))?;
+    let warm = collect(&c, Some(&cache))?;
+    assert_eq!(warm.sources[0].cache_hits, files.len() as u64);
+    assert_eq!(warm.coverage_complete, first.coverage_complete);
+    assert_eq!(json!(warm.rows), json!(first.rows));
+    assert_eq!(warm.totals, first.totals);
+    assert!(!fs::read_to_string(cache).unwrap().contains("private-"));
+    fleet::validate_snapshot(&warm)?;
+    Ok(warm)
+}
+
+#[test]
+fn opencode_migration_and_fork_preserve_independent_messages() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("opencode-next.db");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE message(id TEXT,session_id TEXT,data TEXT); CREATE TABLE session_message(id TEXT,session_id TEXT,type TEXT,data TEXT);").unwrap();
+    let c = config(&path, "opencode-sqlite");
+    let mut m = json!({"role":"assistant","modelID":"m","providerID":"p","time":{"created":1767283200000i64,"completed":1767283200100i64},"tokens":{"input":8,"output":2,"cache":{"read":0,"write":0}}});
+    db.execute("INSERT INTO message VALUES('old','s',?1)", [m.to_string()])
+        .unwrap();
+    for key in ["role", "modelID", "providerID"] {
+        m.as_object_mut().unwrap().remove(key);
+    }
+    m["model"] = json!({"id":"m","providerID":"p"});
+    let insert = |id: &str, s: &str, m: &serde_json::Value| {
+        db.execute(
+            "INSERT INTO session_message VALUES(?1,?2,'assistant',?3)",
+            rusqlite::params![id, s, m.to_string()],
+        )
+        .unwrap();
+    };
+    insert("new", "s", &m);
+    assert_eq!(collect(&c, None).unwrap().totals.total().unwrap(), 10);
+    insert("fork", "branch", &m);
+    assert_eq!(collect(&c, None).unwrap().totals.total().unwrap(), 10);
+    db.execute("DELETE FROM message", []).unwrap();
+    assert_eq!(collect(&c, None).unwrap().totals.total().unwrap(), 10);
+    insert("distinct", "s", &m);
+    assert_eq!(collect(&c, None).unwrap().totals.total().unwrap(), 20);
+    db.execute("DELETE FROM session_message", []).unwrap();
+    for id in ["x", "y"] {
+        m["id"] = json!(id);
+        insert(id, id, &m);
+    }
+    assert_eq!(collect(&c, None).unwrap().totals.total().unwrap(), 20);
+}
+
+fn turn(prompt: Option<&str>, event: Option<&str>) -> serde_json::Value {
+    json!({"params":{"sessionId":"private-session","_meta":{"eventId":event,"agentTimestampMs":1767283200000i64},"update":{"sessionUpdate":"turn_completed","prompt_id":prompt,"_meta":{"modelId":"m"},"usage":{"inputTokens":8,"outputTokens":2,"modelCalls":2}}}})
+}
+
+#[test]
+fn grok_replay_by_prompt_and_linked_event_across_files() {
+    let s = repeated_scan(
+        "grok-jsonl",
+        &[
+            (
+                "a/updates.jsonl",
+                vec![turn(None, Some("private-a")), turn(Some("private-p"), None)],
+            ),
+            (
+                "b/updates.jsonl",
+                vec![
+                    turn(Some("private-p"), Some("private-a")),
+                    turn(Some("private-p"), Some("b")),
+                ],
+            ),
+        ],
+    )
+    .unwrap();
+    assert!(s.coverage_complete);
+    assert_eq!(s.totals.total().unwrap(), 10);
+    assert_eq!(s.rows[0].messages.known, 2);
+    let s = scan("grok-jsonl", "updates.jsonl", &[turn(Some("p"), None)]).unwrap();
+    assert!(s.coverage_complete);
+    assert_eq!(s.totals.total().unwrap(), 10);
+    let first = turn(None, Some("a"));
+    let mut conflict = first.clone();
+    conflict["params"]["update"]["_meta"]["modelId"] = json!("different");
+    assert_eq!(
+        scan("grok-jsonl", "updates.jsonl", &[first, conflict])
+            .unwrap_err()
+            .0,
+        "conflicting_replay"
+    );
+}
+
+#[test]
+fn grok_parent_calls_checked_and_never_repeated_per_model() {
+    let mut event = turn(Some("p"), Some("e"));
+    let u = &mut event["params"]["update"]["usage"];
+    u["modelUsage"] = json!({"a":{"inputTokens":4,"outputTokens":1,"modelCalls":1},"b":{"inputTokens":4,"outputTokens":1,"modelCalls":1}});
+    let s = scan("grok-jsonl", "updates.jsonl", &[event.clone()]).unwrap();
+    assert_eq!(s.rows.len(), 2);
+    assert_eq!(s.rows.iter().map(|r| r.messages.known).sum::<u64>(), 2);
+    event["params"]["update"]["usage"]["modelCalls"] = json!(4);
+    assert!(scan("grok-jsonl", "updates.jsonl", &[event.clone()]).is_err());
+    event["params"]["update"]["usage"]["modelUsage"] =
+        json!({"m":{"inputTokens":8,"outputTokens":2}});
+    let s = scan("grok-jsonl", "updates.jsonl", &[event]).unwrap();
+    assert_eq!(s.rows[0].messages.known, 4);
+}
+
+#[test]
+fn kimi_request_session_model_and_orphan_mirror() {
+    let row = json!({"type":"usage.record","usageScope":"turn","sessionId":"private-session","turnId":"t","messageId":"m","requestId":"private-a","time":1767283200000i64,"model":"kimi-code/kimi-for-coding","usage":{"inputOther":8,"output":2}});
+    let mut other = row.clone();
+    other["requestId"] = json!("private-b");
+    let mut session = row.clone();
+    session["sessionId"] = json!("private-different");
+    let mut mirror = row.clone();
+    mirror["type"] = json!("step.end");
+    let s = repeated_scan(
+        "kimi-jsonl",
+        &[(
+            "wire.jsonl",
+            vec![mirror.clone(), row.clone(), row.clone(), other, session],
+        )],
+    )
+    .unwrap();
+    assert_eq!(s.totals.total().unwrap(), 30);
+    assert_eq!(s.rows[0].model, "kimi-for-coding");
+    assert!(s.coverage_complete);
+    mirror["requestId"] = json!("missing");
+    let s = repeated_scan("kimi-jsonl", &[("wire.jsonl", vec![row.clone(), mirror])]).unwrap();
+    assert!(!s.coverage_complete);
+    assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
+    assert_eq!(s.totals.total().unwrap(), 10);
+    let parsed = parser::parse(
+        format!("{row}\n").as_bytes(),
+        "kimi-jsonl",
+        &[("kimi-code/kimi-for-coding".into(), "custom".into())].into(),
+        "file",
+    )
+    .unwrap();
+    assert_eq!(parsed.records[0].model, "custom");
+}
+
+#[test]
+fn vscode_and_cli_copilot_spans_share_identity_and_exclude_logs() {
+    let raw = json!({"resource":{"attributes":{"service.name":"copilot-chat"}},"kind":2,"name":"chat m","traceId":"private-trace","spanId":"private-span","endTime":[1767283200,0],"attributes":{"gen_ai.operation.name":"chat","gen_ai.request.model":"m","gen_ai.usage.input_tokens":8,"gen_ai.usage.output_tokens":2}});
+    let mut cli = raw.clone();
+    cli["type"] = json!("span");
+    let mut log = raw.clone();
+    log["type"] = json!("log");
+    log["spanId"] = json!("log");
+    let mut second = raw.clone();
+    second["spanId"] = json!("second");
+    let s = repeated_scan(
+        "copilot-otel",
+        &[("trace.jsonl", vec![cli, raw, log, second])],
+    )
+    .unwrap();
+    assert_eq!(s.totals.total().unwrap(), 20);
+    assert!(s.coverage_complete);
+}
+
+#[test]
+fn grok_partial_counts_preserve_unknown_and_reject_impossible_parent() {
+    let mut e = turn(Some("p"), None);
+    e["params"]["update"]["usage"]["modelUsage"] = json!({"x":{"inputTokens":4,"outputTokens":1,"modelCalls":1},"y":{"inputTokens":4,"outputTokens":1}});
+    let s = scan("grok-jsonl", "updates.jsonl", &[e.clone()]).unwrap();
+    assert_eq!(s.rows.iter().map(|r| r.messages.known).sum::<u64>(), 1);
+    assert!(!s.rows.iter().all(|r| r.messages.complete));
+    e["params"]["update"]["usage"]["modelCalls"] = json!(1);
+    assert_eq!(
+        scan("grok-jsonl", "updates.jsonl", &[e]).unwrap_err().0,
+        "invalid_token_field"
+    );
+}
+
+#[test]
+fn kimi_mirror_must_belong_to_same_turn() {
+    let row = json!({"type":"usage.record","usageScope":"turn","time":1767283200000i64,"turnId":"first","requestId":"r","model":"m","usage":{"inputOther":8,"output":2}});
+    let mut step = row.clone();
+    step["type"] = json!("step.end");
+    step["turnId"] = json!("other");
+    let s = scan("kimi-jsonl", "wire.jsonl", &[row, step]).unwrap();
+    assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
+    assert!(!s.coverage_complete);
+}

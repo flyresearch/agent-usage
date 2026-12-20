@@ -4,7 +4,7 @@ mod chats;
 mod codex_records;
 mod dsh;
 mod exports;
-mod grok;
+pub(crate) mod grok;
 mod metered;
 pub(crate) mod opencode;
 mod sessions;
@@ -57,6 +57,10 @@ pub struct Record {
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 pub struct Parsed {
     pub records: Vec<Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) grok_turns: Vec<grok::Turn>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) opencode_copies: Vec<opencode::CopyHint>,
     pub coverage: Coverage,
     #[serde(default)]
     pub codex_thread: Option<String>,
@@ -308,7 +312,7 @@ pub fn parse_with_policy(
             | "copilot-otel"
             | "antigravity-jsonl"
     ) {
-        return sessions::parse(reader, adapter, aliases);
+        return sessions::parse(reader, adapter, aliases, file_key);
     }
     if adapter == "cursor-export" {
         return exports::cursor(reader, aliases);

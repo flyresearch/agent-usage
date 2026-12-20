@@ -50,7 +50,12 @@ fn unsigned(v: &Value) -> Result<u64> {
 pub(super) fn copilot(out: &mut Parsed, a: &ModelResolver<'_>, v: &Value) -> Result<()> {
     let u = &v["attributes"];
     // Ignore log and invoke_agent mirrors. Only completed chat spans are counted.
-    if v["type"] != "span" || u["gen_ai.operation.name"] != "chat" {
+    // VS Code emits raw OpenTelemetry spans without the CLI wrapper.
+    let vscode = v.get("type").is_none()
+        && v["kind"] == 2
+        && (v["resource"]["attributes"]["service.name"] == "copilot-chat"
+            || v["instrumentationScope"]["name"] == "copilot-chat");
+    if (v["type"] != "span" && !vscode) || u["gen_ai.operation.name"] != "chat" {
         return Ok(());
     }
     let (Some(trace), Some(span)) = (text(&v["traceId"]), text(&v["spanId"])) else {
