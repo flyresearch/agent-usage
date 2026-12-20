@@ -130,3 +130,82 @@ fn discover_cli_runs_and_rejects_invalid_home() {
     let err_payload: Value = serde_json::from_slice(&bad.stdout).unwrap();
     assert_eq!(err_payload["error"], "invalid_home_directory");
 }
+
+#[test]
+fn opt_in_auto_rescans_pi_and_opencode_and_preserves_config_identity() {
+    let t = TempDir::new().unwrap();
+    let root = t.path();
+    let home = root.join("home");
+    let pi = home.join(".pi/agent/sessions");
+    let other = root.join("custom-sessions");
+    let free = home.join(".pi/free-agent/sessions");
+    let profile = home
+        .join(".pi/free-agent/model-profiles")
+        .join("a".repeat(64))
+        .join("sessions");
+    let data = root.join("xdg/opencode");
+    let legacy = home.join(".local/share/opencode/storage/message");
+    let file = root.join("config");
+    let cache = root.join("cache");
+    let config = serde_json::json!({"schema_version":1,"host_id":"local","sources":[
+        {"id":"pi","adapter":"pi-auto","paths":[]},{"id":"oc","adapter":"opencode-auto","paths":[]}
+    ]});
+    fs::write(&file, config.to_string()).unwrap();
+    let run = |mode: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_agent-usage"));
+        cmd.env("HOME", &home)
+            .env("PI_CODING_AGENT_DIR", home.join(".pi/agent"))
+            .env("PI_CODING_AGENT_SESSION_DIR", &other)
+            .env("XDG_DATA_HOME", root.join("xdg"))
+            .env("OPENCODE_DB", "custom.db")
+            .args([mode, "--config"])
+            .arg(&file);
+        if mode == "collect" {
+            cmd.arg("--cache").arg(&cache);
+        }
+        let result = cmd.output().unwrap();
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    let identity = run("config-id")["configuration_fingerprint"].clone();
+    let missing = run("collect");
+    assert_eq!(missing["error"], "source_missing");
+    assert_eq!(missing["source_id"], "pi");
+    let add = |path: &std::path::Path, id: &str| {
+        fs::create_dir_all(path).unwrap();
+        let row = serde_json::json!({"type":"message","id":id,"timestamp":"2026-12-01T12:00:00Z","message":{"role":"assistant","model":"vendor/model:free","usage":{"input":4,"output":6,"reasoning":2,"totalTokens":10}}});
+        fs::write(path.join("a.jsonl"), format!("{row}\n")).unwrap();
+    };
+    add(&pi, "a");
+    add(&other, "b");
+    fs::create_dir_all(&legacy).unwrap();
+    let m = serde_json::json!({"id":"msg","role":"assistant","modelID":"test:12b","time":{"created":1767283200000i64},"tokens":{"input":3,"output":1,"cache":{"read":0,"write":0}}});
+    fs::write(legacy.join("a.json"), m.to_string()).unwrap();
+    let first = run("collect");
+    assert_eq!(first["sources"][0]["files"], 2);
+    assert_eq!(first["configuration_fingerprint"], identity);
+    add(&free, "c");
+    add(&profile, "d");
+    add(&home.join("archive/.pi/agent/sessions"), "no");
+    fs::create_dir_all(&data).unwrap();
+    for name in ["custom.db", "opencode.db", "opencode-next.db"] {
+        let db = rusqlite::Connection::open(data.join(name)).unwrap();
+        db.execute_batch("CREATE TABLE message(id TEXT,data TEXT)")
+            .unwrap();
+        db.execute("INSERT INTO message VALUES('msg',?1)", [m.to_string()])
+            .unwrap();
+    }
+    fs::write(data.join("opencode-backup.db"), "not a database").unwrap();
+    let second = run("collect");
+    assert_eq!(second["configuration_fingerprint"], identity);
+    assert_eq!(second["coverage_complete"], true);
+    assert_eq!(second["sources"][0]["files"], 4);
+    assert_eq!(second["sources"][1]["files"], 4);
+    assert_eq!(second["totals"]["reasoning"], 8);
+    assert_eq!(second["totals"]["output"], 17);
+    assert_eq!(second["totals"]["input"], 19);
+    let warm = run("collect");
+    assert_eq!(warm["rows"], second["rows"]);
+    assert_eq!(warm["sources"][0]["cache_hits"], 4);
+    assert_eq!(warm["sources"][1]["cache_hits"], 1);
+    assert_eq!(fs::read_to_string(file).unwrap(), config.to_string());
+}

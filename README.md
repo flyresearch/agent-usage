@@ -4,7 +4,7 @@
 
 Read explicitly configured JSON, JSONL or CSV directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-The experimental CLI uses parser `p2b-23`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI uses parser `r24`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ cargo build --release --locked
 
 `--version` prints the collector and parser versions as JSON without reading any configuration or usage sources.
 
-Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Source directories must be explicit absolute paths during `collect`; no default HOME discovery runs during collection. To inspect known standard local locations during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
+Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Use explicit absolute paths, or select [automatic Pi and OpenCode discovery](docs/minimal-usage.md#自动发现-pi-和-opencode) to resolve their known locations on each collection. To inspect known standard local locations during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
 
 ```sh
 ./target/release/agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE --output PRIVATE_SNAPSHOT --summary
@@ -54,7 +54,7 @@ agy and Hermes may reuse quiescent database projections. SQLite companion
 files and the OpenClaw SQLite adapter require fresh reads. When multiple coordinators share a cache, [check every executable
 path](docs/operations.md#shared-caches) during upgrades to prevent repeated cold scans.
 
-By default, valid model IDs may appear in snapshots. Use
+By default, model IDs including provider namespaces and version tags may appear in snapshots. Upgrade older readers before switching collectors. Use
 [`model_name_policy`](docs/automatic-model-names-design.md) with mode `explicit`
 for an alias-only allowlist. agy display names always require explicit aliases.
 

@@ -100,7 +100,7 @@ fn compaction_model_requires_matching_response_evidence() {
     assert_eq!(p.coverage.unknown_model_records, 0);
     for event in [
         compacted("other", "synthetic-model"),
-        compacted("compact", "invalid/model"),
+        compacted("compact", "invalid//model"),
         json!({"type":"compacted","payload":{"compaction_response_id":"compact"}}),
     ] {
         let p = parse(&[context(), record("compact", 30, 5), event]).unwrap();

@@ -437,3 +437,18 @@ fn kimi_mirror_must_belong_to_same_turn() {
     assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
     assert!(!s.coverage_complete);
 }
+
+#[test]
+fn pi_subsets_keep_parent_totals_and_report_bad_breakdowns() {
+    let mut row = json!({"type":"message","id":"m","timestamp":"2026-01-01T00:00:00Z","message":{"role":"assistant","model":"local:large","usage":{"input":9,"output":5,"reasoning":2,"cacheWrite":3,"cacheWrite1h":1,"totalTokens":17}}});
+    let s = scan("pi-jsonl", "a.jsonl", &[row.clone()]).unwrap();
+    assert!(s.coverage_complete);
+    assert_eq!(s.totals.array(), [9, 0, 3, 3, 2]);
+    row["message"]["usage"]["reasoning"] = json!(6);
+    row["message"]["usage"]["cacheWrite1h"] = json!(4);
+    let s = scan("pi-jsonl", "a.jsonl", &[row]).unwrap();
+    assert!(!s.coverage_complete);
+    assert_eq!(s.totals.array(), [9, 0, 3, 5, 0]);
+    assert_eq!(s.sources[0].coverage.invalid_cache_ttl_records, 1);
+    assert_eq!(s.sources[0].coverage.unclassified_usage_records, 1);
+}

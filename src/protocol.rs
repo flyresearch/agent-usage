@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "p2b-23";
+pub const PARSER_VERSION: &str = "r24";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -174,12 +174,13 @@ impl<'a> ModelResolver<'a> {
 impl ModelResolver<'_> {
     pub fn automatic(&self, s: &str) -> bool {
         s != "unknown"
-            && label(s)
-            && (self.passthrough
-                || self.prefixes.iter().any(|p| {
-                    s.strip_prefix(p)
-                        .is_some_and(|tail| tail.as_bytes().first().is_some_and(u8::is_ascii_digit))
-                }))
+            && ((self.passthrough && model_id(s))
+                || (label(s)
+                    && self.prefixes.iter().any(|p| {
+                        s.strip_prefix(p).is_some_and(|tail| {
+                            tail.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                        })
+                    })))
     }
     pub fn get<'a>(&'a self, raw: &'a str) -> Option<&'a str> {
         self.aliases
@@ -399,6 +400,25 @@ pub struct Snapshot {
     pub cost: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sqlite_version: Option<String>,
+}
+
+/// A model can have a provider namespace and version tags. Keep other
+/// protocol labels (especially host/source ids) on the narrower grammar.
+pub fn model_id(s: &str) -> bool {
+    if label(s) {
+        return true;
+    }
+    if s.is_empty() || s.len() > 192 || s.contains(":/") {
+        return false;
+    }
+    s.split(['/', ':']).all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-+".contains(&b))
+    })
 }
 
 pub fn label(s: &str) -> bool {

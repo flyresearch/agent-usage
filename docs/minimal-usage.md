@@ -22,6 +22,7 @@
 |---|---|
 | `codex-jsonl`、`openclaw-codex-jsonl` | 递归读取目录中的 `.jsonl` 和 `.jsonl.zst`，两者须使用独立目录 |
 | `claude-jsonl`、[`workbuddy-jsonl`](workbuddy-adapter.md) | 递归读取目录中的 `.jsonl` |
+| `pi-auto` / `opencode-auto` | 每轮查找标准位置，`paths` 可为空或补充绝对路径 |
 | `opencode-sqlite` / `opencode-json` | OpenCode 的 opencode.db、opencode-next.db 文件 / storage/message 目录 |
 | `pi-jsonl` | Pi agent/sessions 目录 |
 | `kimi-jsonl` | Kimi CLI 或 Kimi Code 的 sessions 目录，仅 wire.jsonl |
@@ -51,13 +52,30 @@ Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同�
 }
 ```
 
+### 自动发现 Pi 和 OpenCode
+
+从 r24 起可在来源列表中选用以下两项。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
+
+```json
+[
+  {"id":"pi","adapter":"pi-auto","paths":[]},
+  {"id":"opencode","adapter":"opencode-auto","paths":[]}
+]
+```
+
+- Pi 查找 `~/.pi/agent/sessions`、`~/.pi/free-agent/sessions`、Pi Free 模型散列目录下的 sessions，以及 `PI_CODING_AGENT_DIR` 下的 sessions 和 `PI_CODING_AGENT_SESSION_DIR`。额外的 `--session-dir` 目录可补入 `paths`。
+- OpenCode 查找默认和 `XDG_DATA_HOME` 下的 opencode 目录，读取旧版 `storage/message`、`opencode.db`、`opencode-next.db` 及已知渠道数据库。支持 `OPENCODE_DB` 绝对路径或相对数据目录的文件名。额外路径可填数据库文件或旧消息目录。
+- 只使用采集进程可见的环境变量。不会遍历整个 HOME、归档或备份。未发现任何可用路径时返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
+
+### 模型与来源配置
+
 仅启用需要的来源；可以只保留一个 source。路径可以多个，但禁止重复、重叠或重复物理文件。不要将完整 HOME、归档、备份或登录凭据目录当作来源。
 
-model_aliases 的键是本地来源中的模型名，值是允许导出的标签。值限 1–64 位 ASCII 字母数字及 ._-，应选不含私人信息的标签。`model_aliases` 始终优先；默认（未配置 `model_name_policy`）时，符合标签字符集的原始模型名直接原样导出，含 `/`、`:` 等字符或缺失模型仍归入 `unknown`。修改配置会使缓存失效。
+model_aliases 的键是本地来源中的模型名，值是允许导出的标签。值限 1–64 位 ASCII 字母数字及 ._-，应选不含私人信息的标签。`model_aliases` 始终优先；默认（未配置 `model_name_policy`）时，有效的原始模型 ID 可原样导出，包括命名空间和版本标签。模型缺失或不符合规则时使用 `unknown`。修改配置会使缓存失效。
 
 如需显式控制，可配置 `model_name_policy`：`mode` 支持 `passthrough`（`sources` 为空表示全部来源直出，或映射各 `source_id` 到 `[]`）、`pattern`（按前缀+数字规则匹配）或 `explicit`（仅允许 `model_aliases`）。细节见 [自动模型名称设计](automatic-model-names-design.md)。
 
-这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。标准模型名符合标签限制时可原样映射；含 `/`、`:` 等字符时显式选择可读别名。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
+这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。原始模型 ID 与定价目录精确匹配，未定价的模型仍保留名称。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
 
 ## 使用
 

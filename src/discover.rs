@@ -3,7 +3,7 @@
 //! Discovery never reads credentials, session bodies, or arbitrary HOME trees,
 //! and never mutates configuration. Callers review and persist explicit paths.
 
-use crate::{Error, Result, Source};
+use crate::{Config, Error, Result, Source};
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
@@ -115,8 +115,11 @@ const CANDIDATES: &[CandidateSpec] = &[
         id: "pi",
         adapter: "pi-jsonl",
         kind: EntryKind::Directory,
-        rel_paths: &[".pi/agent/sessions"],
-        env_dirs: &[("PI_CODING_AGENT_DIR", "sessions")],
+        rel_paths: &[".pi/agent/sessions", ".pi/free-agent/sessions"],
+        env_dirs: &[
+            ("PI_CODING_AGENT_DIR", "sessions"),
+            ("PI_CODING_AGENT_SESSION_DIR", ""),
+        ],
     },
     CandidateSpec {
         id: "kimi",
@@ -185,6 +188,135 @@ pub fn resolve_default_home() -> Result<PathBuf> {
     Err(Error("home_not_found"))
 }
 
+fn candidates(spec: &CandidateSpec, home: &Path, include_env: bool) -> Result<Vec<PathBuf>> {
+    let mut raw_candidates = Vec::new();
+    if include_env {
+        for (var, suffix) in spec.env_dirs {
+            if let Some(val) = env::var_os(var).filter(|v| !v.is_empty()) {
+                let mut base = PathBuf::from(val);
+                if var.starts_with("PI_") {
+                    if let Ok(rest) = base.strip_prefix("~") {
+                        base = home.join(rest);
+                    }
+                }
+                if base.is_absolute() {
+                    raw_candidates.push(base.join(suffix));
+                }
+            }
+        }
+    }
+    for rel in spec.rel_paths {
+        raw_candidates.push(home.join(rel));
+    }
+
+    match spec.adapter {
+        "pi-jsonl" => {
+            // Pi Free shares a root but isolated model profiles can also save sessions.
+            let profiles = home.join(".pi/free-agent/model-profiles");
+            let entries = match fs::read_dir(profiles) {
+                Ok(entries) => Some(entries),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(_) => return Err(Error("source_unreadable")),
+            };
+            if let Some(entries) = entries {
+                for entry in entries {
+                    let entry = entry.map_err(|_| Error("source_unreadable"))?;
+                    if entry
+                        .file_type()
+                        .map_err(|_| Error("source_unreadable"))?
+                        .is_dir()
+                        && entry.file_name().to_str().is_some_and(|s| {
+                            s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    {
+                        raw_candidates.push(entry.path().join("sessions"));
+                    }
+                }
+            }
+        }
+        "opencode-sqlite" => {
+            let data = if include_env {
+                env::var_os("XDG_DATA_HOME")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+            } else {
+                None
+            };
+            let standard = home.join(".local/share");
+            let active = data.as_deref().unwrap_or(&standard);
+            for root in [active, standard.as_path()] {
+                for channel in ["dev", "beta", "preview", "nightly", "canary", "stable"] {
+                    raw_candidates.push(root.join(format!("opencode/opencode-{channel}.db")));
+                }
+            }
+            if include_env {
+                if let Some(db) =
+                    env::var_os("OPENCODE_DB").filter(|db| !db.is_empty() && db != ":memory:")
+                {
+                    raw_candidates.push(active.join("opencode").join(db));
+                }
+            }
+        }
+        _ => (),
+    }
+    if matches!(
+        spec.adapter,
+        "pi-jsonl" | "opencode-sqlite" | "opencode-json"
+    ) {
+        raw_candidates.sort();
+        raw_candidates.dedup();
+    }
+    Ok(raw_candidates)
+}
+
+/// Expand only sources explicitly opted into automatic discovery. Explicit
+/// additional paths remain mandatory and all roots pass normal validation.
+pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> Result<Config> {
+    let mut resolved = config.clone();
+    for source in &mut resolved.sources {
+        let agent = match source.adapter.as_str() {
+            "pi-auto" => "pi",
+            "opencode-auto" => "opencode",
+            _ => continue,
+        };
+        *active = crate::label(&source.id).then(|| source.id.clone());
+        let home = resolve_default_home()?;
+        let mut seen: Vec<PathBuf> = source
+            .paths
+            .iter()
+            .filter_map(|p| fs::canonicalize(p).ok())
+            .collect();
+        for spec in CANDIDATES
+            .iter()
+            .filter(|s| crate::activity::agent(s.adapter) == agent)
+        {
+            for path in candidates(spec, &home, true)? {
+                let root = match fs::canonicalize(&path) {
+                    Ok(root) => root,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(_) => return Err(Error("source_unreadable")),
+                };
+                if seen.contains(&root) {
+                    continue;
+                }
+                if !match spec.kind {
+                    EntryKind::Directory => root.is_dir(),
+                    EntryKind::File => root.is_file(),
+                } {
+                    return Err(Error("invalid_source_config"));
+                }
+                seen.push(root.clone());
+                source.paths.push(root);
+            }
+        }
+        if source.paths.is_empty() {
+            return Err(Error("source_missing"));
+        }
+    }
+    *active = None;
+    Ok(resolved)
+}
+
 /// Discover existing standard local agent log directories and databases under `home`.
 /// When `include_env` is true, also checks well-known explicit override env vars
 /// (`CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME`).
@@ -197,21 +329,7 @@ pub fn discover_in_home(home: &Path, include_env: bool) -> Result<DiscoveryRepor
     let mut sources = Vec::new();
 
     for spec in CANDIDATES {
-        let mut raw_candidates = Vec::new();
-        if include_env {
-            for (var, suffix) in spec.env_dirs {
-                if let Some(val) = env::var_os(var).filter(|v| !v.is_empty()) {
-                    let base = PathBuf::from(val);
-                    if base.is_absolute() {
-                        raw_candidates.push(base.join(suffix));
-                    }
-                }
-            }
-        }
-        for rel in spec.rel_paths {
-            raw_candidates.push(home.join(rel));
-        }
-
+        let raw_candidates = candidates(spec, home, include_env)?;
         let mut matched = Vec::new();
         for candidate in raw_candidates {
             let Ok(canonical) = fs::canonicalize(&candidate) else {

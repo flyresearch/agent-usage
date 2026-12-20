@@ -110,7 +110,7 @@ fn pi(
         out.coverage.missing_identity_records += 1;
         return Ok(());
     };
-    let t = Tokens {
+    let mut t = Tokens {
         input: number(u, "input", true)?,
         output: number(u, "output", true)?,
         cache_read: number(u, "cacheRead", false)?,
@@ -124,6 +124,8 @@ fn pi(
             "output",
             "cacheRead",
             "cacheWrite",
+            "cacheWrite1h",
+            "reasoning",
             "totalTokens",
             "cost",
         ],
@@ -132,6 +134,18 @@ fn pi(
     if u.get("totalTokens").is_some() && number(u, "totalTokens", true)? != t.total()? {
         out.coverage.unclassified_usage_records += 1;
         return Ok(());
+    }
+    // Pi includes reasoning and one-hour writes in their parent totals.
+    // Keep known totals when a provider sends an impossible breakdown.
+    let reasoning = number(u, "reasoning", false)?;
+    if reasoning <= t.output {
+        t.output -= reasoning;
+        t.reasoning = reasoning;
+    } else {
+        out.coverage.unclassified_usage_records += 1;
+    }
+    if number(u, "cacheWrite1h", false)? > t.cache_write {
+        out.coverage.invalid_cache_ttl_records += 1;
     }
     if failed && t == Tokens::default() {
         out.coverage.failed_call_records += 1;

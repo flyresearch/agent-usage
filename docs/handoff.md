@@ -4,7 +4,7 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.1.0 is experimental; source parser version p2b-23, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy/DSH JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Source directories and host configurations are explicit.
+Package 0.1.0 is experimental; source parser version r24, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy/DSH JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi and OpenCode discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the p2b-21 qualification boundary. A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
@@ -12,9 +12,9 @@ Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Cho
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
 
-## Next parser revision
+## Parser r24
 
-Use `r24` for the next parser change that requires a revision bump, then increment globally without resetting. Keep `p2b-23` until that change to avoid a naming-only cache rebuild. See the [versioning rules](development-plan.md#版本命名与升级规则).
+Adds opt-in `pi-auto` and `opencode-auto`, handles Pi reasoning and cache-write subsets, and passes qualified model IDs through across agents. Update readers before publishing extended IDs. The next parser revision is `r25`. See the [versioning rules](development-plan.md#版本命名与升级规则).
 
 ## Parser p2b-23
 

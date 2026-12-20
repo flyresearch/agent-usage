@@ -13,6 +13,8 @@ const ADAPTERS: &[(&str, &str)] = &[
     ("hermes-sqlite", "hermes"),
     ("openclaw-sqlite", "openclaw"),
     ("openclaw-codex-jsonl", "openclaw"),
+    ("opencode-auto", "opencode"),
+    ("pi-auto", "pi"),
     ("opencode-sqlite", "opencode"),
     ("opencode-json", "opencode"),
     ("pi-jsonl", "pi"),

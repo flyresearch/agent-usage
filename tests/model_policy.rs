@@ -158,7 +158,10 @@ fn default_passthrough_and_explicit_mode_work() {
         models.get("qwen4-35b-a3b-direct").map(String::as_str),
         Some("b")
     );
-    assert_eq!(models.get("unknown").map(String::as_str), Some("b"));
+    assert_eq!(
+        models.get("unmapped/model:v1").map(String::as_str),
+        Some("b")
+    );
 
     c.model_name_policy = Some(ModelNamePolicy {
         mode: "explicit".into(),
@@ -181,4 +184,37 @@ fn default_passthrough_and_explicit_mode_work() {
         .rows
         .iter()
         .any(|r| r.source_id == "a" && r.model == "qwen4-35b-a3b"));
+}
+
+#[test]
+fn model_ids_preserve_namespaces_tags_and_long_names_without_widening_labels() {
+    let aliases = BTreeMap::new();
+    let resolver = ModelResolver::default_for(&aliases);
+    for name in [
+        "openrouter/free",
+        "gemma4:12b-it-qat",
+        "vendor/family-model:free",
+        "vendor/team/name:tag",
+        "variant+large",
+        &"a".repeat(192),
+    ] {
+        assert_eq!(resolver.get(name), Some(name));
+        assert!(!label(name));
+    }
+    for bad in [
+        "https://example.org",
+        "/home/someone",
+        "model/../name",
+        "../private",
+        "a//b",
+        "a:b/",
+        "user@example.org",
+        "a:b?key=foo",
+        "a b",
+        "model\nnext",
+        "c:/file",
+        &"a".repeat(193),
+    ] {
+        assert_eq!(resolver.get(bad), None);
+    }
 }

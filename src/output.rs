@@ -138,7 +138,7 @@ pub fn summary(snapshot: &Snapshot) -> Result<Value> {
             return Err(Error("invalid_snapshot"));
         }
         if !crate::activity::known_agent(&row.agent)
-            || !label(&row.model)
+            || !model_id(&row.model)
             || !snapshot
                 .sources
                 .iter()

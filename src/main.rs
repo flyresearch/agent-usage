@@ -27,7 +27,7 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
             "--version",
             "collect --config PRIVATE_CONFIG [--cache PRIVATE_CACHE] [--output PRIVATE_SNAPSHOT] [--summary]",
             "discover [--home PRIVATE_HOME]",
-            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Source directories or supported database files must be explicit absolute paths.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
+            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Use absolute paths or opt into pi-auto / opencode-auto for known local roots.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
     }
     if command == "discover" {
         let mut explicit_home = None;
@@ -131,17 +131,21 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
     }
     let config_path = config_path.ok_or(Error("missing_config_argument"))?;
     let config = read_config(&config_path)?;
-    collector::validate_sources(&config).map_err(|failure| {
+    let plan = collector::CollectionPlan::new(&config).map_err(|failure| {
         *failed_source = failure.source_id;
         failure.error
     })?;
     let target = target
-        .map(|p| output::validate_destination(&p, &config_path, cache.as_deref(), &config))
+        .map(|p| output::validate_destination(&p, &config_path, cache.as_deref(), plan.config()))
         .transpose()?;
-    let _locks =
-        CollectionLocks::acquire(&config_path, cache.as_deref(), target.as_deref(), &config)?;
+    let _locks = CollectionLocks::acquire(
+        &config_path,
+        cache.as_deref(),
+        target.as_deref(),
+        plan.config(),
+    )?;
     ensure_config_unchanged(&config_path, &config)?;
-    let snapshot = collector::collect_detailed(&config, cache.as_deref()).map_err(|failure| {
+    let snapshot = plan.collect(cache.as_deref()).map_err(|failure| {
         *failed_source = failure.source_id;
         failure.error
     })?;

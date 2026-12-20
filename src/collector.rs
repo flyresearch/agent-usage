@@ -174,7 +174,7 @@ fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
         }
         _ => (),
     }
-    if adapter == "opencode-json" {
+    if matches!(adapter, "opencode-json" | "opencode-auto") {
         return path.extension() == Some(OsStr::new("json"));
     }
     if adapter == "dsh-jsonl" {
@@ -223,7 +223,9 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
             {
                 return Err(Error("source_must_be_database_file"));
             }
-            if !(p.is_dir() || s.adapter.ends_with("-sqlite") && p.is_file()) {
+            if !(p.is_dir()
+                || (s.adapter.ends_with("-sqlite") || s.adapter == "opencode-auto") && p.is_file())
+            {
                 return Err(Error("source_must_be_directory"));
             }
             if roots
@@ -246,24 +248,58 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
 pub fn collect(config: &Config, cache_path: Option<&Path>) -> Result<Snapshot> {
     collect_detailed(config, cache_path).map_err(|failure| failure.error)
 }
-pub fn validate_sources(config: &Config) -> std::result::Result<(), CollectionFailure> {
-    let mut active_source = None;
-    validate(config, &mut active_source)
-        .map(|_| ())
-        .map_err(|error| CollectionFailure {
+/// Resolve once so destination checks, locking and parsing share the same roots.
+pub struct CollectionPlan {
+    resolved: Config,
+    fingerprint: String,
+}
+impl CollectionPlan {
+    pub fn new(config: &Config) -> std::result::Result<Self, CollectionFailure> {
+        let mut active_source = None;
+        let resolved =
+            crate::discover::resolve_sources(config, &mut active_source).map_err(|error| {
+                CollectionFailure {
+                    error,
+                    source_id: active_source.take(),
+                }
+            })?;
+        validate(&resolved, &mut active_source).map_err(|error| CollectionFailure {
             error,
             source_id: active_source,
+        })?;
+        Ok(Self {
+            resolved,
+            fingerprint: hash(&serde_json::to_vec(config).map_err(|_| Error("invalid_config"))?),
         })
+    }
+    pub fn config(&self) -> &Config {
+        &self.resolved
+    }
+    pub fn collect(
+        self,
+        cache_path: Option<&Path>,
+    ) -> std::result::Result<Snapshot, CollectionFailure> {
+        let mut active_source = None;
+        let mut snapshot =
+            collect_inner(&self.resolved, cache_path, &mut active_source).map_err(|error| {
+                CollectionFailure {
+                    error,
+                    source_id: active_source,
+                }
+            })?;
+        // Cache identity includes discovered roots. Fleet identity remains config-id.
+        snapshot.configuration_fingerprint = self.fingerprint;
+        Ok(snapshot)
+    }
+}
+pub fn validate_sources(config: &Config) -> std::result::Result<(), CollectionFailure> {
+    CollectionPlan::new(config).map(|_| ())
 }
 pub fn collect_detailed(
     config: &Config,
     cache_path: Option<&Path>,
 ) -> std::result::Result<Snapshot, CollectionFailure> {
-    let mut active_source = None;
-    collect_inner(config, cache_path, &mut active_source).map_err(|error| CollectionFailure {
-        error,
-        source_id: active_source,
-    })
+    CollectionPlan::new(config)?.collect(cache_path)
 }
 fn collect_inner(
     config: &Config,
@@ -334,6 +370,9 @@ fn collect_inner(
     let mut physical = HashSet::new();
     for (i, root) in &roots {
         *active_source = Some(config.sources[*i].id.clone());
+        let adapter = config.sources[*i].adapter.as_str();
+        let database =
+            adapter.ends_with("-sqlite") || (adapter == "opencode-auto" && root.is_file());
         let walker = WalkDir::new(root).follow_links(false);
         let walker = if config.sources[*i].adapter == "agy-sqlite" {
             walker.max_depth(1)
@@ -348,7 +387,7 @@ fn collect_inner(
             // links, other formats and out-of-scope targets still fail closed.
             if entry.file_type().is_symlink() {
                 let target = fs::canonicalize(entry.path()).map_err(|_| Error("nested_symlink"))?;
-                if !config.sources[*i].adapter.ends_with("-sqlite")
+                if !database
                     && target.starts_with(root)
                     && target.is_file()
                     && is_supported_log_file(&config.sources[*i].adapter, &target)
@@ -359,7 +398,7 @@ fn collect_inner(
                 }
                 return Err(Error("nested_symlink"));
             }
-            let database = config.sources[*i].adapter.ends_with("-sqlite");
+
             let selected = if database {
                 root.is_file()
                     || entry
@@ -391,18 +430,17 @@ fn collect_inner(
             if !physical.insert(handle) {
                 return Err(Error("duplicate_physical_file"));
             }
-            paths.push((*i, entry.into_path()));
+            paths.push((database, *i, entry.into_path()));
         }
     }
     *active_source = None;
     // Dedicated backend logs establish the thread set before SQLite mirror classification.
-    paths.sort_by_key(|(i, p)| {
-        (
-            config.sources[*i].adapter.ends_with("-sqlite"),
-            *i,
-            p.clone(),
-        )
-    });
+    paths.sort();
+    let has_database = config
+        .sources
+        .iter()
+        .any(|s| s.adapter.ends_with("-sqlite"))
+        || paths.iter().any(|(db, _, _)| *db);
     let mut backend_threads = BTreeSet::new();
     let mut backend_turns = BTreeMap::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
@@ -411,7 +449,7 @@ fn collect_inner(
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
         vec![BTreeMap::new(); config.sources.len()];
-    for (i, path) in paths {
+    for (database, i, path) in paths {
         *active_source = Some(config.sources[i].id.clone());
         let resolver = config.resolver(&config.sources[i].id);
         let key = hash(path.as_os_str().as_encoded_bytes());
@@ -421,7 +459,7 @@ fn collect_inner(
         if config.sources[i].adapter == "cursor-export" && status.files > 1 {
             return Err(Error("overlapping_exports"));
         }
-        let database = config.sources[i].adapter.ends_with("-sqlite");
+
         let sqlite_cacheable = matches!(
             config.sources[i].adapter.as_str(),
             "agy-sqlite" | "hermes-sqlite"
@@ -479,7 +517,9 @@ fn collect_inner(
                     "hermes-sqlite" => {
                         crate::sqlite::hermes::parse_file_with_policy(&path, &resolver, &key)?
                     }
-                    "opencode-sqlite" => crate::parser::opencode::database(&path, &resolver)?,
+                    "opencode-sqlite" | "opencode-auto" => {
+                        crate::parser::opencode::database(&path, &resolver)?
+                    }
                     "openclaw-sqlite" => crate::sqlite::openclaw::parse_file_with_policy(
                         &path,
                         &resolver,
@@ -500,10 +540,11 @@ fn collect_inner(
             cache_dirty = true;
             cache_stamp_to_store = Some(before.clone());
             let f = File::open(&path).map_err(|_| Error("source_unreadable"))?;
-            let parser_adapter = if config.sources[i].adapter == "openclaw-codex-jsonl" {
-                "codex-jsonl"
-            } else {
-                &config.sources[i].adapter
+            let parser_adapter = match config.sources[i].adapter.as_str() {
+                "openclaw-codex-jsonl" => "codex-jsonl",
+                "opencode-auto" => "opencode-json",
+                "pi-auto" => "pi-jsonl",
+                other => other,
             };
             // Limit to size observed at scan start. A concurrent append is left
             // for the next scan; mutation during reading is retried as a failure.
@@ -682,6 +723,8 @@ fn collect_inner(
                 && matches!(
                     source.adapter.as_str(),
                     "opencode-json"
+                        | "opencode-auto"
+                        | "pi-auto"
                         | "pi-jsonl"
                         | "kimi-jsonl"
                         | "qwen-jsonl"
@@ -860,11 +903,7 @@ fn collect_inner(
         rows,
         totals,
         cost: None,
-        sqlite_version: config
-            .sources
-            .iter()
-            .any(|s| s.adapter.ends_with("-sqlite"))
-            .then(|| rusqlite::version().to_owned()),
+        sqlite_version: has_database.then(|| rusqlite::version().to_owned()),
     };
     // Cached projections pass the same outbound contract as freshly parsed
     // records. Never publish arbitrary cached text as a model/date/backend.

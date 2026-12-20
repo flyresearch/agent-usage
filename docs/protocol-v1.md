@@ -1,6 +1,6 @@
 # 采集配置与快照 v1
 
-当前解析器为 `p2b-23`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
+当前解析器为 `r24`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
 
 | 命令 | 行为 |
 |---|---|
@@ -27,9 +27,9 @@
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`kimi-jsonl`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；从 `p2b-17` 起默认未列入 `model_aliases` 且满足标签校验的原始模型名直接原样导出（等价于 `passthrough`），含非法字符（如 `/`、`:`）或缺失模型仍归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`pi-auto`、`opencode-auto`、`kimi-jsonl`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/显式别名值限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；默认按 `passthrough` 导出有效模型 ID，r24 起支持命名空间和版本标签。模型名不合规或缺失时归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
 
-指纹是结构化配置的 SHA-256，包含主机、来源路径和顺序、别名及命名策略。单机配置指纹或解析器版本变化会使缓存失效。Fleet 顶层指纹针对独立的多机配置，不能与嵌套单机指纹比较。
+指纹是结构化配置的 SHA-256，包含主机、来源路径和顺序、别名及命名策略。自动发现时，快照配置指纹仍匹配不访问来源的 `config-id`。缓存指纹基于展开后的配置，路径集、策略或解析器修订变化会使缓存失效。Fleet 顶层指纹针对独立的多机配置，不能与嵌套单机指纹比较。
 
 ## 成功快照
 
