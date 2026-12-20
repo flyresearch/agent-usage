@@ -4,17 +4,21 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.1.0 is experimental; source parser version r24, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy/DSH JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi and OpenCode discovery.
+Package 0.1.0 is experimental; source parser version r25, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes Codex/Claude/WorkBuddy/DSH JSONL and agy/Hermes/OpenClaw SQLite collection, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi and OpenCode discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the p2b-21 qualification boundary. A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
-Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Choose `explicit` for an allowlist or `pattern` for selected source prefixes. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
+Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Legacy prefix rules are ignored. Choose `explicit` only for an alias-only allowlist. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
 
+## Parser r25
+
+Retires model prefix filtering for every harness. A legacy `pattern` policy loads as the default for all sources and is omitted on save. Refresh to rebuild cached projections and replace previous snapshots. The next revision is `r26`.
+
 ## Parser r24
 
-Adds opt-in `pi-auto` and `opencode-auto`, handles Pi reasoning and cache-write subsets, and passes qualified model IDs through across agents. Update readers before publishing extended IDs. The next parser revision is `r25`. See the [versioning rules](development-plan.md#版本命名与升级规则).
+Adds opt-in `pi-auto` and `opencode-auto`, handles Pi reasoning and cache-write subsets, and passes qualified model IDs through across agents. Update readers before publishing extended IDs. See the [versioning rules](development-plan.md#版本命名与升级规则).
 
 ## Parser p2b-23
 

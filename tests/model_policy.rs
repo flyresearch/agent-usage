@@ -26,8 +26,8 @@ fn cfg(a: &std::path::Path, b: &std::path::Path) -> Config {
         ],
         model_aliases: BTreeMap::new(),
         model_name_policy: Some(ModelNamePolicy {
-            mode: "pattern".into(),
-            sources: BTreeMap::from([("a".into(), vec!["gpt-".into()])]),
+            mode: "passthrough".into(),
+            sources: BTreeMap::from([("a".into(), vec![])]),
         }),
     }
 }
@@ -83,24 +83,19 @@ fn actual_collector_source_isolation_cache_and_alias() {
 fn rule_boundaries_and_invalid_policy() {
     let c = cfg(std::path::Path::new("/a"), std::path::Path::new("/b"));
     let r = c.resolver("a");
-    for name in ["gpt-6.1-terra", "gpt-6-private"] {
-        assert!(r.automatic(name));
-    }
     for name in [
+        "gpt-6.1-terra",
         "gpt-private",
         "gpt-",
         "gpt-6/slash",
         "Gpt-6",
-        "unknown",
-        &format!("gpt-6{}", "a".repeat(60)),
+        "newvendor/name:free",
     ] {
-        assert!(!r.automatic(name));
+        assert!(r.automatic(name));
     }
+    assert!(!r.automatic("unknown"));
     assert!(c.validate_policy().is_ok());
     for policy in [
-        json!({"mode":"pattern","sources":{"a":["gpt-* "]}}),
-        json!({"mode":"pattern","sources":{"missing":["gpt-"]}}),
-        json!({"mode":"pattern","sources":{"a":["gpt-","gpt-"]}}),
         json!({"mode":"explicit","sources":{"a":[]}}),
         json!({"mode":"passthrough","sources":{"missing":[]}}),
         json!({"mode":"passthrough","sources":{"a":["gpt-"]}}),
@@ -217,4 +212,57 @@ fn model_ids_preserve_namespaces_tags_and_long_names_without_widening_labels() {
     ] {
         assert_eq!(resolver.get(bad), None);
     }
+}
+
+#[test]
+fn retired_pattern_is_ignored_for_all_sources_and_never_saved_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("test.jsonl"), fixture("unlisted/model:free")).unwrap();
+    fs::write(b.join("test.jsonl"), fixture("newfamily:latest")).unwrap();
+    let mut cfg = cfg(&a, &b);
+    cfg.model_name_policy = None;
+    let plain = serde_json::to_value(&cfg).unwrap();
+    let mut old = plain.clone();
+    old["model_name_policy"] =
+        json!({"mode":"pattern","sources":{"a":["gpt-"],"deleted":["stale-"]}});
+    let mut direct = cfg.clone();
+    direct.model_name_policy =
+        Some(serde_json::from_value(old["model_name_policy"].clone()).unwrap());
+    assert_eq!(serde_json::to_value(&direct).unwrap(), plain);
+    assert!(direct.resolver("b").automatic("any/model:latest"));
+    let mut migrated: Config = serde_json::from_value(old).unwrap();
+    assert_eq!(serde_json::to_value(&migrated).unwrap(), plain);
+    let cache = dir.path().join("cache");
+    let mut previous = collect(&cfg, Some(&cache)).unwrap();
+    let mut stale: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    stale["version"] = json!("r24");
+    for file in stale["files"].as_object_mut().unwrap().values_mut() {
+        file["parsed"]["records"][0]["model"] = json!("unknown");
+    }
+    fs::write(&cache, serde_json::to_vec(&stale).unwrap()).unwrap();
+    for hits in [0, 1] {
+        let s = collect(&migrated, Some(&cache)).unwrap();
+        assert_eq!(
+            s.configuration_fingerprint,
+            previous.configuration_fingerprint
+        );
+        assert!(s
+            .sources
+            .iter()
+            .all(|source| source.cache_hits == hits && source.coverage.unknown_model_records == 0));
+        assert_eq!(s.rows[0].model, "unlisted/model:free");
+        assert_eq!(s.rows[1].model, "newfamily:latest");
+        previous = s;
+    }
+    migrated
+        .model_aliases
+        .insert("newfamily:latest".into(), "display".into());
+    assert_eq!(
+        collect(&migrated, Some(&cache)).unwrap().rows[1].model,
+        "display"
+    );
 }

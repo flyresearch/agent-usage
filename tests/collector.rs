@@ -963,10 +963,6 @@ fn claude_automatic_names_follow_source_policy() {
     let mut c = config(&root);
     c.sources[0].adapter = "claude-jsonl".into();
     c.model_aliases.clear();
-    c.model_name_policy = Some(ModelNamePolicy {
-        mode: "pattern".into(),
-        sources: BTreeMap::from([("primary".into(), vec!["claude-opus-".into()])]),
-    });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "claude-opus-6-1");
 }
 

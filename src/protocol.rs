@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "r24";
+pub const PARSER_VERSION: &str = "r25";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -39,15 +39,20 @@ pub struct Config {
     pub model_aliases: BTreeMap<String, String>,
     #[serde(
         default,
-        skip_serializing_if = "Option::is_none",
+        skip_serializing_if = "no_model_policy",
         deserialize_with = "policy_present"
     )]
     pub model_name_policy: Option<ModelNamePolicy>,
 }
+fn no_model_policy(policy: &Option<ModelNamePolicy>) -> bool {
+    policy.as_ref().is_none_or(ModelNamePolicy::retired)
+}
 fn policy_present<'de, D: serde::Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Option<ModelNamePolicy>, D::Error> {
-    ModelNamePolicy::deserialize(d).map(Some)
+    let policy = ModelNamePolicy::deserialize(d)?;
+    // Retired prefix filters have the same identity as an omitted policy.
+    Ok((!policy.retired()).then_some(policy))
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +64,11 @@ pub struct ModelNamePolicy {
         deserialize_with = "unique_sources"
     )]
     pub sources: BTreeMap<String, Vec<String>>,
+}
+impl ModelNamePolicy {
+    fn retired(&self) -> bool {
+        self.mode == "pattern"
+    }
 }
 fn unique_sources<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -87,7 +97,7 @@ fn unique_sources<'de, D: serde::Deserializer<'de>>(
 }
 impl Config {
     pub fn validate_policy(&self) -> Result<()> {
-        if let Some(p) = &self.model_name_policy {
+        if let Some(p) = self.model_name_policy.as_ref().filter(|p| !p.retired()) {
             match p.mode.as_str() {
                 "explicit" => {
                     if !p.sources.is_empty() {
@@ -98,35 +108,9 @@ impl Config {
                     if p.sources.len() > 64 {
                         return Err(Error("invalid_config"));
                     }
-                    for (id, prefixes) in &p.sources {
-                        if !self.sources.iter().any(|s| &s.id == id) || !prefixes.is_empty() {
+                    for (id, values) in &p.sources {
+                        if !self.sources.iter().any(|s| &s.id == id) || !values.is_empty() {
                             return Err(Error("invalid_config"));
-                        }
-                    }
-                }
-                "pattern" => {
-                    if p.sources.is_empty() || p.sources.len() > 64 {
-                        return Err(Error("invalid_config"));
-                    }
-                    for (id, prefixes) in &p.sources {
-                        if !self.sources.iter().any(|s| &s.id == id)
-                            || prefixes.is_empty()
-                            || prefixes.len() > 32
-                        {
-                            return Err(Error("invalid_config"));
-                        }
-                        let mut seen = std::collections::BTreeSet::new();
-                        for prefix in prefixes {
-                            let b = prefix.as_bytes();
-                            if b.is_empty()
-                                || b.len() > 48
-                                || !b[0].is_ascii_alphabetic()
-                                || b.last() != Some(&b'-')
-                                || !label(prefix)
-                                || !seen.insert(prefix)
-                            {
-                                return Err(Error("invalid_config"));
-                            }
                         }
                     }
                 }
@@ -136,51 +120,31 @@ impl Config {
         Ok(())
     }
     pub fn resolver<'a>(&'a self, source: &str) -> ModelResolver<'a> {
-        let (passthrough, prefixes) = match &self.model_name_policy {
-            None => (true, [].as_slice()),
-            Some(p) => match p.mode.as_str() {
-                "passthrough" => (
-                    p.sources.is_empty() || p.sources.contains_key(source),
-                    [].as_slice(),
-                ),
-                "pattern" => (
-                    false,
-                    p.sources.get(source).map(Vec::as_slice).unwrap_or(&[]),
-                ),
-                _ => (false, [].as_slice()),
-            },
-        };
+        let passthrough = no_model_policy(&self.model_name_policy)
+            || self.model_name_policy.as_ref().is_some_and(|p| {
+                p.mode == "passthrough" && (p.sources.is_empty() || p.sources.contains_key(source))
+            });
         ModelResolver {
             aliases: &self.model_aliases,
             passthrough,
-            prefixes,
         }
     }
 }
 pub struct ModelResolver<'a> {
     pub aliases: &'a BTreeMap<String, String>,
     pub passthrough: bool,
-    pub prefixes: &'a [String],
 }
 impl<'a> ModelResolver<'a> {
     pub fn default_for(aliases: &'a BTreeMap<String, String>) -> Self {
         Self {
             aliases,
             passthrough: true,
-            prefixes: &[],
         }
     }
 }
 impl ModelResolver<'_> {
     pub fn automatic(&self, s: &str) -> bool {
-        s != "unknown"
-            && ((self.passthrough && model_id(s))
-                || (label(s)
-                    && self.prefixes.iter().any(|p| {
-                        s.strip_prefix(p).is_some_and(|tail| {
-                            tail.as_bytes().first().is_some_and(u8::is_ascii_digit)
-                        })
-                    })))
+        self.passthrough && s != "unknown" && model_id(s)
     }
     pub fn get<'a>(&'a self, raw: &'a str) -> Option<&'a str> {
         self.aliases

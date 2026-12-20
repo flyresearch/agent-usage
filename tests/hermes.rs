@@ -252,10 +252,6 @@ fn automatic_model_preserves_unknown_residual() {
         .unwrap();
     let mut c = config(&p);
     c.model_aliases.clear();
-    c.model_name_policy = Some(ModelNamePolicy {
-        mode: "pattern".into(),
-        sources: BTreeMap::from([("hermes".into(), vec!["synthetic-".into()])]),
-    });
     let s = collect(&c, None).unwrap();
     assert!(s.rows.iter().any(|r| r.model == "synthetic-1"));
     assert!(s

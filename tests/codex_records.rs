@@ -646,12 +646,7 @@ fn duplicate_response_hour_conflict_is_unallocated_not_double_counted() {
 #[test]
 fn automatic_compaction_model_still_requires_matching_response() {
     let aliases = BTreeMap::new();
-    let prefixes = vec!["synthetic-".to_string()];
-    let resolver = ModelResolver {
-        aliases: &aliases,
-        passthrough: false,
-        prefixes: &prefixes,
-    };
+    let resolver = ModelResolver::default_for(&aliases);
     for (id, expected) in [("compact", "synthetic-1"), ("other", "unknown")] {
         let rows = [record("compact", 30, 5), compacted(id, "synthetic-1")];
         let input = rows.iter().map(|v| format!("{v}\n")).collect::<String>();

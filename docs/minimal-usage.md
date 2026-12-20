@@ -73,7 +73,7 @@ Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同�
 
 model_aliases 的键是本地来源中的模型名，值是允许导出的标签。值限 1–64 位 ASCII 字母数字及 ._-，应选不含私人信息的标签。`model_aliases` 始终优先；默认（未配置 `model_name_policy`）时，有效的原始模型 ID 可原样导出，包括命名空间和版本标签。模型缺失或不符合规则时使用 `unknown`。修改配置会使缓存失效。
 
-如需显式控制，可配置 `model_name_policy`：`mode` 支持 `passthrough`（`sources` 为空表示全部来源直出，或映射各 `source_id` 到 `[]`）、`pattern`（按前缀+数字规则匹配）或 `explicit`（仅允许 `model_aliases`）。细节见 [自动模型名称设计](automatic-model-names-design.md)。
+如需显式控制，可配置 `model_name_policy`：`mode` 支持 `passthrough`（`sources` 为空表示全部来源直出，或映射各 `source_id` 到 `[]`）或 `explicit`（仅允许 `model_aliases`）。r25 起旧 `pattern` 配置自动失效，无需逐个添加模型或来源。细节见 [自动模型名称设计](automatic-model-names-design.md)。
 
 这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。原始模型 ID 与定价目录精确匹配，未定价的模型仍保留名称。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
 

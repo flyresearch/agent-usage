@@ -319,10 +319,6 @@ fn automatic_model_name_respects_openclaw_attribution() {
     add(&conn, 1, &m, false);
     let mut c = config(&p);
     c.model_aliases.clear();
-    c.model_name_policy = Some(ModelNamePolicy {
-        mode: "pattern".into(),
-        sources: BTreeMap::from([("openclaw".into(), vec!["synthetic-".into()])]),
-    });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "synthetic-1");
 }
 const TURN: &str = "019a0000-0000-7000-8000-000000000001";

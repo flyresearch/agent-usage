@@ -378,10 +378,6 @@ fn automatic_model_name_uses_actual_sqlite_adapter() {
     add(&conn, 0, bytes);
     let mut c = config(&p);
     c.model_aliases.clear();
-    c.model_name_policy = Some(ModelNamePolicy {
-        mode: "pattern".into(),
-        sources: BTreeMap::from([("agy".into(), vec!["synthetic-".into()])]),
-    });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "synthetic-12345");
 }
 

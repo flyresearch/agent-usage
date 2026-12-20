@@ -509,10 +509,6 @@ fn automatic_model_name_uses_actual_workbuddy_parser() {
     write(&root.join("one.jsonl"), &[r]);
     let mut c = config(&root);
     c.model_aliases.clear();
-    c.model_name_policy = Some(ModelNamePolicy {
-        mode: "pattern".into(),
-        sources: BTreeMap::from([("wb".into(), vec!["fixture-".into()])]),
-    });
     assert_eq!(collect(&c, None).unwrap().rows[0].model, "fixture-1");
 }
 
