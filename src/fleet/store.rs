@@ -157,6 +157,13 @@ impl Store {
         if snapshot.host_id != attempt.host {
             return Err(Error("fleet_snapshot_identity_mismatch"));
         }
+        // A shared result was already this old on the source. Never compare
+        // the source wall clock with the coordinator wall clock.
+        let now = now
+            .checked_sub_signed(chrono::Duration::milliseconds(
+                snapshot.reuse_age_ms.unwrap_or(0) as i64,
+            ))
+            .ok_or(Error("invalid_snapshot"))?;
         let json = serde_json::to_string(snapshot).map_err(|_| Error("invalid_snapshot"))?;
         let n=db(self.conn.execute("UPDATE fleet_hosts SET snapshot=?1,success_generation=?2,received=?3,error=NULL,failed_source=NULL WHERE host=?4 AND generation=?2 AND attempt=?5",params![json,attempt.generation,now.to_rfc3339(),attempt.host,attempt.serial]))?;
         if n != 1 {

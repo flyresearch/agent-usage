@@ -92,7 +92,7 @@ fn posix_remote_paths_are_literal_even_with_shell_metacharacters() {
     assert!(out.status.success());
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        format!("collect\n--config\n{cfg}\n--cache\n{cache}\n")
+        format!("collect\n--config\n{cfg}\n--shared-ms\n120000\n--cache\n{cache}\n")
     );
 }
 #[test]

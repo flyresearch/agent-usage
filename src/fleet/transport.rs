@@ -46,7 +46,36 @@ pub fn remote_command(
     cache: Option<&str>,
     shell: RemoteShell,
 ) -> String {
-    let mut args = vec![executable, "collect", "--config", config];
+    remote_worker(
+        executable,
+        config,
+        cache,
+        shell,
+        Duration::from_secs(120),
+        false,
+    )
+}
+
+fn remote_worker(
+    executable: &str,
+    config: &str,
+    cache: Option<&str>,
+    shell: RemoteShell,
+    timeout: Duration,
+    force: bool,
+) -> String {
+    let wait = timeout.as_millis().to_string();
+    let mut args = vec![
+        executable,
+        "collect",
+        "--config",
+        config,
+        "--shared-ms",
+        &wait,
+    ];
+    if force {
+        args.push("--force");
+    }
     if let Some(cache) = cache {
         args.extend(["--cache", cache]);
     }
@@ -68,7 +97,7 @@ pub fn remote_command(
         }
     }
 }
-fn command(host: &HostConfig) -> Command {
+fn command(host: &HostConfig, timeout: Duration, force: bool) -> Command {
     let mut command = match &host.transport {
         Transport::Local {
             executable,
@@ -76,7 +105,16 @@ fn command(host: &HostConfig) -> Command {
             cache,
         } => {
             let mut c = Command::new(executable);
-            c.args(["collect", "--config", config]);
+            c.args([
+                "collect",
+                "--config",
+                config,
+                "--shared-ms",
+                &timeout.as_millis().to_string(),
+            ]);
+            if force {
+                c.arg("--force");
+            }
             if let Some(cache) = cache {
                 c.args(["--cache", cache]);
             }
@@ -112,7 +150,14 @@ fn command(host: &HostConfig) -> Command {
                 "--",
                 destination,
             ]);
-            c.arg(remote_command(executable, config, cache.as_deref(), *shell));
+            c.arg(remote_worker(
+                executable,
+                config,
+                cache.as_deref(),
+                *shell,
+                timeout,
+                force,
+            ));
             c
         }
     };
@@ -150,15 +195,26 @@ pub fn collect_host_detailed(
     host: &HostConfig,
     timeout: Duration,
 ) -> std::result::Result<Snapshot, CollectionFailure> {
+    collect_worker(host, timeout, false)
+}
+
+pub(super) fn collect_worker(
+    host: &HostConfig,
+    timeout: Duration,
+    force: bool,
+) -> std::result::Result<Snapshot, CollectionFailure> {
     let mut failed_source = None;
-    collect_host_inner(host, timeout, &mut failed_source).map_err(|error| CollectionFailure {
-        error,
-        source_id: failed_source,
+    collect_host_inner(host, timeout, force, &mut failed_source).map_err(|error| {
+        CollectionFailure {
+            error,
+            source_id: failed_source,
+        }
     })
 }
 fn collect_host_inner(
     host: &HostConfig,
     timeout: Duration,
+    force: bool,
     failed_source: &mut Option<String>,
 ) -> Result<Snapshot> {
     FleetConfig {
@@ -169,7 +225,7 @@ fn collect_host_inner(
         max_concurrency: None,
     }
     .validate()?;
-    let mut child = command(host)
+    let mut child = command(host, timeout, force)
         .spawn()
         .map_err(|_| Error("collector_launch_failed"))?;
     let mut stdout = child
@@ -282,7 +338,7 @@ mod tests {
                 shell: RemoteShell::Posix,
             },
         };
-        let cmd = command(&host);
+        let cmd = command(&host, Duration::from_secs(120), false);
         let envs: Vec<(&OsStr, Option<&OsStr>)> = cmd.get_envs().collect();
         if let Some(expected) = std::env::var_os("ProgramData") {
             let has_program_data = envs

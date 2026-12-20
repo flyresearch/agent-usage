@@ -74,6 +74,10 @@ pub fn publish(path: &Path, snapshot: &Snapshot) -> Result<()> {
     if !snapshot.complete {
         return Err(Error("incomplete_snapshot"));
     }
+    publish_json(path, snapshot)
+}
+
+pub fn publish_json(path: &Path, snapshot: &impl serde::Serialize) -> Result<()> {
     let mut temp =
         tempfile::NamedTempFile::new_in(path.parent().ok_or(Error("invalid_output_path"))?)
             .map_err(|_| Error("output_write_failed"))?;

@@ -149,7 +149,11 @@ pub fn failure_code(value: &str) -> Option<&'static str> {
     .into_iter()
     .find(|v| *v == value)
 }
+pub const REUSE_MS: u64 = 15_000;
 pub fn validate_snapshot(s: &Snapshot) -> Result<()> {
+    if s.reuse_age_ms.is_some_and(|age| age > REUSE_MS) {
+        return Err(Error("invalid_snapshot"));
+    }
     output::summary(s)?;
     if !fingerprint(&s.configuration_fingerprint)
         || !label(&s.parser_version)
@@ -195,6 +199,15 @@ pub fn run(
     config_path: &std::path::Path,
     store_path: &std::path::Path,
     refresh: bool,
+) -> Result<FleetReport> {
+    run_with_force(config_path, store_path, refresh, false)
+}
+
+pub fn run_with_force(
+    config_path: &std::path::Path,
+    store_path: &std::path::Path,
+    refresh: bool,
+    force: bool,
 ) -> Result<FleetReport> {
     use chrono::Utc;
     use std::{
@@ -247,7 +260,11 @@ pub fn run(
             // a reason to prevent independent hosts from refreshing.
             if let Ok(file) = File::open(source_config) {
                 if let Ok(source) = serde_json::from_reader::<_, Config>(file) {
-                    for source in &source.sources {
+                    // The coordinator store and its lock must also stay outside
+                    // opt-in roots discovered on the local source machine.
+                    let resolved =
+                        crate::discover::resolve_sources(&source, &mut None).unwrap_or(source);
+                    for source in &resolved.sources {
                         for path in &source.paths {
                             let root = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
                             if crate::output::source_contains(&root, &store_target) {
@@ -297,7 +314,7 @@ pub fn run(
                         }
                     }
                 };
-                let result = transport::collect_host_detailed(host, timeout);
+                let result = transport::collect_worker(host, timeout, force);
                 let received_at = Utc::now();
                 let config_ok = read(config_path)
                     .and_then(|c| c.fingerprint())

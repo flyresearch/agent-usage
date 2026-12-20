@@ -272,6 +272,9 @@ impl CollectionPlan {
             fingerprint: hash(&serde_json::to_vec(config).map_err(|_| Error("invalid_config"))?),
         })
     }
+    pub fn fingerprint(&self) -> &str {
+        &self.fingerprint
+    }
     pub fn config(&self) -> &Config {
         &self.resolved
     }
@@ -889,6 +892,7 @@ fn collect_inner(
                 && c.unallocated_tokens == 0
         });
     let snapshot = Snapshot {
+        reuse_age_ms: None,
         recent_activity: Some(activity),
         schema_version: 1,
         collector_version: env!("CARGO_PKG_VERSION").into(),

@@ -20,7 +20,7 @@ retries. Unknown/missing sources are not replaced by zero. Removing logs followe
 by a successful scan can reduce known historical usage; this is not a permanent
 ledger.
 
-Freshness uses the center's per-worker completion time. A slow peer cannot
+Freshness uses the center's per-worker completion time minus any source reuse age. A slow peer cannot
 renew the receipt time of a result that completed earlier. Hosts
 are not sampled at one global instant. Activating a changed fleet configuration excludes
 old-generation snapshots from current totals until matching collection succeeds.
@@ -46,7 +46,10 @@ configuration fingerprints from invalidating each other's cache.
    the signed app as a unit.
 3. Align every entry point sharing a cache. If different versions or source
    configurations must coexist, give them separate cache files. Directory
-   locks still apply. Stagger simultaneous refreshes if `collection_busy` recurs.
+   locks still apply. Starting with 0.2.0, matching Fleet workers [share a
+   snapshot](fleet.md#concurrent-coordinators). If `collection_busy` persists,
+   check for older executables, direct collections or overlapping syncs on
+   one coordinator store. Check `collection_timeout` separately.
 4. Alternate refreshes from each coordinator, then check their saved reports
    after automatic refresh. Confirm the expected parser, host identity,
    source fingerprint and `fresh` state. Compare per-source hits, file counts

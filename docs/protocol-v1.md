@@ -104,7 +104,9 @@ Codex raw counters 现在是 input-inclusive/cache-read/output-inclusive/reasoni
 
 ## 本地协作锁
 
-collect 自动持有配置、缓存和输出目录的 .agent-usage.lock，直到快照发布完成。使用非阻塞系统锁：冲突返回 collection_busy、complete=false、exit 1，不修改缓存/快照；report 继续只读。不同目录互不影响，同目录中不同文件也会互斥。锁标记为空且持续保留，进程退出由系统释放锁，不使用超时/PID 猜测回收。
+Fleet 从 0.2.0 起在来源端等待同一组锁，并可[复用 15 秒内的快照](fleet.md#concurrent-coordinators)。复用时保留原始 generated_at，附带来源端测得的 reuse_age_ms。
+
+直接运行 collect 自动持有配置、缓存和输出目录的 .agent-usage.lock，直到快照发布完成。使用非阻塞系统锁：冲突返回 collection_busy、complete=false、exit 1，不修改缓存/快照；report 继续只读。不同目录互不影响，同目录中不同文件也会互斥。锁标记为空且持续保留，进程退出由系统释放锁，不使用超时/PID 猜测回收。
 
 获锁后与发布前的配置语义复核失败返回 configuration_changed。它不构成针对非协作编辑器的原子版本栅栏；修改配置应避开采集过程。库调用者需显式持有 locking::CollectionLocks 并覆盖 publish 调用。
 

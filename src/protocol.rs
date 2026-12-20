@@ -347,6 +347,9 @@ pub struct RecentActivity {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
+    /// Elapsed source-local time since generation. Absent on a new scan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reuse_age_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recent_activity: Option<RecentActivity>,
     pub schema_version: u32,

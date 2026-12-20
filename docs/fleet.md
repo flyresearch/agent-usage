@@ -80,6 +80,37 @@ configuration. During sync the coordinator rechecks its fleet configuration
 after locking, on each host result and before returning the report. These
 checks cannot synchronize changes made by noncooperating editors.
 
+## Concurrent coordinators
+
+Collector 0.2.0 coalesces local and SSH Fleet requests on the source machine.
+Upgrade all source executables before starting upgraded coordinators. Old
+workers do not support the internal `collect --shared-ms N` option. No new
+service, port or configuration field is required.
+
+- Automatic `fleet-sync` may return a successful snapshot up to 15 seconds old.
+  `fleet-sync --force` bypasses earlier results but joins a scan that generates
+  a result after this worker starts. Direct `collect` still scans immediately
+  or fails fast on contention. `fleet-report` stays read-only.
+- Workers retry the existing group of OS locks with jittered 50–500 ms delays.
+  Each failed attempt releases partially acquired locks. Waiting consumes the
+  same host timeout as process startup, transport and scanning. After acquiring
+  the locks the worker rechecks configuration and the latest result. A null
+  cache disables disk sharing but still allows waiting.
+- Beside each cache a private `.agent-usage-<digest>.flight` file holds only a
+  running marker, a sanitized failure or a normalized result. It is atomically
+  replaced, including before starting a scan. A crashed writer releases the
+  locks and the next worker can take over. A failed scan is reported to
+  overlapping callers. A subsequent request can retry immediately.
+- Reuse checks versions, source identities, resolved roots, configuration,
+  digest, model policy and snapshot invariants. The digest detects accidental
+  damage. As with the parser cache, the directory must be trusted. Keep the
+  file private and out of source control.
+- A reused snapshot retains `generated_at` and its original scan counters.
+  Only reused results include `reuse_age_ms` (0–15000). The center subtracts
+  that source-local duration from completion time when setting `last_success_at`.
+  A later read does not reset the reuse period. No source/center clock offset
+  is assumed.
+
 ## Snapshot and failure semantics
 
 - Each host has `state`, `included`, `last_success_at`, `last_attempt_at`, `error`,
@@ -88,7 +119,7 @@ checks cannot synchronize changes made by noncooperating editors.
   coverage still comes from the contained snapshot; freshness is not billing
   completeness.
 - `stale` retains and includes the last-good snapshot after error or expiry.
-  Remote timestamps do not establish freshness; the center's receipt time does.
+  The center uses receipt time adjusted for reuse age.
   Center clock rollback also marks data stale.
 - `never_collected` has no snapshot and contributes no invented zero. Fleet
   `totals` is null if no current-generation host snapshot exists.

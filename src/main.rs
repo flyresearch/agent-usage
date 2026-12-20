@@ -1,3 +1,4 @@
+mod shared;
 use agent_usage::{collector, locking::CollectionLocks, output, Config, Error, Snapshot};
 use serde_json::{json, Value};
 use std::{
@@ -27,7 +28,7 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
             "--version",
             "collect --config PRIVATE_CONFIG [--cache PRIVATE_CACHE] [--output PRIVATE_SNAPSHOT] [--summary]",
             "discover [--home PRIVATE_HOME]",
-            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Use absolute paths or opt into pi-auto / opencode-auto for known local roots.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
+            "report --snapshot PRIVATE_SNAPSHOT", "config-id --config PRIVATE_CONFIG", "fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB [--force]", "fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB"],"notes":["Use absolute paths or opt into pi-auto / opencode-auto for known local roots.","discover inspects only known standard local locations and never writes configuration.","Config, output and cache directories must exist and allow lock marker creation.","Overlapping collection/state directories return collection_busy; report remains read-only.","Failed collection does not replace the saved snapshot.","Known totals may exclude unmetered or unclassified history; inspect coverage."]}));
     }
     if command == "discover" {
         let mut explicit_home = None;
@@ -69,10 +70,15 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
     if command == "fleet-sync" || command == "fleet-report" {
         let mut config = None;
         let mut store = None;
+        let mut force = false;
         while let Some(flag) = args.next() {
             let slot = match flag.to_str() {
                 Some("--config") => &mut config,
                 Some("--store") => &mut store,
+                Some("--force") if command == "fleet-sync" && !force => {
+                    force = true;
+                    continue;
+                }
                 _ => return Err(Error("invalid_argument")),
             };
             if slot.is_some() {
@@ -84,10 +90,11 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
         }
         let config = config.ok_or(Error("missing_config_argument"))?;
         let store = store.ok_or(Error("missing_store_argument"))?;
-        return serde_json::to_value(agent_usage::fleet::run(
+        return serde_json::to_value(agent_usage::fleet::run_with_force(
             &config,
             &store,
             command == "fleet-sync",
+            force,
         )?)
         .map_err(|_| Error("serialization_failed"));
     }
@@ -111,10 +118,25 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
     let mut cache = None;
     let mut target = None;
     let mut summary = false;
+    let mut wait = None;
+    let mut force = false;
     while let Some(flag) = args.next() {
         let slot = match flag.to_str() {
             Some("--config") => &mut config_path,
             Some("--cache") => &mut cache,
+            Some("--shared-ms") if wait.is_none() => {
+                let ms = args
+                    .next()
+                    .and_then(|s| s.to_str()?.parse::<u64>().ok())
+                    .filter(|v| (1..=3_600_000).contains(v))
+                    .ok_or(Error("invalid_argument"))?;
+                wait = Some(std::time::Duration::from_millis(ms));
+                continue;
+            }
+            Some("--force") if !force => {
+                force = true;
+                continue;
+            }
             Some("--output") => &mut target,
             Some("--summary") if !summary => {
                 summary = true;
@@ -131,6 +153,23 @@ fn run(failed_source: &mut Option<String>) -> Result<Value, Error> {
     }
     let config_path = config_path.ok_or(Error("missing_config_argument"))?;
     let config = read_config(&config_path)?;
+    if let Some(wait) = wait {
+        if target.is_some() || summary {
+            return Err(Error("invalid_argument"));
+        }
+        let snapshot = shared::collect(
+            &config_path,
+            &config,
+            cache.as_deref(),
+            wait,
+            force,
+            failed_source,
+        )?;
+        return serde_json::to_value(snapshot).map_err(|_| Error("serialization_failed"));
+    }
+    if force {
+        return Err(Error("invalid_argument"));
+    }
     let plan = collector::CollectionPlan::new(&config).map_err(|failure| {
         *failed_source = failure.source_id;
         failure.error

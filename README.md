@@ -4,7 +4,7 @@
 
 Read explicitly configured JSON, JSONL or CSV directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-The experimental CLI uses parser `r25`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI 0.2.0 uses parser `r25`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
@@ -31,7 +31,7 @@ After configuring the standard private locations, the convenience script support
 ./scripts/usage.sh report
 ```
 
-A failed collection leaves the saved snapshot unchanged. stdout contains JSON only; diagnostics use fixed error codes on stderr. Config, cache, and output directories must already exist and allow lock marker creation. Collections sharing any of those directories fail fast with `collection_busy`; `report` remains available.
+A failed collection leaves the saved snapshot unchanged. stdout contains JSON only; diagnostics use fixed error codes on stderr. Config, cache, and output directories must already exist and allow lock marker creation. Direct collections sharing those directories fail fast with `collection_busy`. Fleet workers [wait and reuse matching snapshots](docs/fleet.md#concurrent-coordinators) within their invocation deadline. `report` remains available.
 
 ## Coverage matters
 

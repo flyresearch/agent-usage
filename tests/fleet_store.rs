@@ -275,3 +275,31 @@ fn schema_two_store_with_host_pins_migrates_and_keeps_last_good() {
     assert_eq!(r.hosts[0].state, "fresh");
     assert_eq!(r.totals.unwrap().input, 20);
 }
+
+#[test]
+fn reuse_age_reduces_receipt_freshness_without_comparing_machine_clocks() {
+    let d = tempfile::tempdir().unwrap();
+    let mut store = Store::open(&d.path().join("store")).unwrap();
+    let mut cfg = config(&["one"]);
+    cfg.stale_after_seconds = 10;
+    let generation = store.activate(&cfg).unwrap();
+    let attempt = store.begin("one", generation, now()).unwrap();
+    let mut data = snapshot("one", 2);
+    data.generated_at = (now() + Duration::hours(4)).to_rfc3339();
+    data.reuse_age_ms = Some(15_001);
+    assert!(store.accept(&attempt, &data, now()).is_err());
+    data.reuse_age_ms = Some(9000);
+    store.accept(&attempt, &data, now()).unwrap();
+    let r = store.report(&cfg, now()).unwrap();
+    assert!(r.complete);
+    assert_eq!(
+        r.hosts[0].last_success_at,
+        Some((now() - Duration::seconds(9)).to_rfc3339())
+    );
+    assert!(
+        !store
+            .report(&cfg, now() + Duration::seconds(2))
+            .unwrap()
+            .complete
+    );
+}
