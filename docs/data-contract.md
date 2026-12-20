@@ -76,3 +76,6 @@ Token 的十分钟平均速率，包含输入、缓存和输出，不表示模�
 - Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。Kimi 使用 StatusUpdate.token_usage 或 turn 级 usage.record，忽略 step.end 镜像。旧日志未记录模型时保持 unknown。
 - Qwen 和 Gemini 在 total 可用时核对缓存是否已含在输入中。没有 total 时 Qwen 按 prompt 已含缓存，Gemini 有缓存时保留缺口。tool 归入输入，thoughts 独立。Gemini JSONL 同一文件的同 ID 更新保留末次，拒绝总数回退。
 - Grok 只计 turn_completed.usage。modelUsage 必须与父计数核平，modelCalls 用于调用数。根据 totalTokens 判断 reasoning 是否已包含在 output 中。上下文计数不替代用量。
+- Copilot 只计已完成的 OTel chat span，按 traceId/spanId 去重，忽略日志和 invoke_agent 汇总。缓存从输入、推理从输出扣除。仅有汇总或日志的文件视为未计量。
+- Cursor 读取单份 JSON 或 CSV。两列输入分别代表缓存写和普通输入，CSV 必须与 Total Tokens 一致。保留同值行，不推测请求数。JSON 的 partial 会降低覆盖。导出自带费用不替代本地估算。
+- Antigravity IDE 只读取已有的 usage 导出，按 responseId 去重，模型可由相同 sessionId 的 session_meta 补充。不读取桌面凭据，不尝试跨 IDE 和 CLI 猜测重复。

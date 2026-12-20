@@ -21,3 +21,4 @@ same-file = "1"
 rusqlite = { version = "=0.40.2", default-features = false, features = ["bundled"] }
 
 zstd = { version = "=0.13.3", default-features = false }
+csv = "=1.4.0"

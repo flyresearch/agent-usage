@@ -156,6 +156,12 @@ fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
     let name = path.file_name().and_then(OsStr::to_str);
     let chat = path.parent().and_then(Path::file_name) == Some(OsStr::new("chats"));
     match adapter {
+        "cursor-export" => {
+            return matches!(
+                path.extension().and_then(OsStr::to_str),
+                Some("json" | "csv")
+            )
+        }
         "kimi-jsonl" => return name == Some("wire.jsonl"),
         "grok-jsonl" => return name == Some("updates.jsonl"),
         "qwen-jsonl" => return chat && path.extension() == Some(OsStr::new("jsonl")),
@@ -411,6 +417,9 @@ fn collect_inner(
         let before = stamp(&path)?;
         let status = &mut statuses[i];
         status.files += 1;
+        if config.sources[i].adapter == "cursor-export" && status.files > 1 {
+            return Err(Error("overlapping_exports"));
+        }
         let database = config.sources[i].adapter.ends_with("-sqlite");
         let sqlite_cacheable = matches!(
             config.sources[i].adapter.as_str(),
@@ -651,22 +660,29 @@ fn collect_inner(
         }
     }
     *active_source = None;
-    for (source, status) in config.sources.iter().zip(&mut statuses) {
-        if status.files == 0
-            && matches!(
-                source.adapter.as_str(),
-                "opencode-json"
-                    | "pi-jsonl"
-                    | "kimi-jsonl"
-                    | "qwen-jsonl"
-                    | "grok-jsonl"
-                    | "gemini-chats"
-            )
-        {
-            status.coverage.unclassified_usage_records = 1;
-        }
-    }
-    let activity = crate::activity::project(config, &records, &statuses, Utc::now().timestamp())?;
+    // Empty export locations provide no evidence of usage or of a real zero.
+    let missing_logs = config
+        .sources
+        .iter()
+        .zip(&statuses)
+        .any(|(source, status)| {
+            status.files == 0
+                && matches!(
+                    source.adapter.as_str(),
+                    "opencode-json"
+                        | "pi-jsonl"
+                        | "kimi-jsonl"
+                        | "qwen-jsonl"
+                        | "grok-jsonl"
+                        | "gemini-chats"
+                        | "copilot-otel"
+                        | "cursor-export"
+                        | "antigravity-jsonl"
+                )
+        });
+    let mut activity =
+        crate::activity::project(config, &records, &statuses, Utc::now().timestamp())?;
+    activity.coverage_complete &= !missing_logs;
     type GroupKey = (
         usize,
         String,
@@ -795,27 +811,28 @@ fn collect_inner(
             },
         )
         .collect();
-    let coverage_complete = statuses.iter().all(|s| {
-        let c = &s.coverage;
-        c.missing_backend_threads == 0
-            && c.negative_residual_records == 0
-            && c.orphan_usage_records == 0
-            && c.unclassified_usage_records == 0
-            && c.missing_identity_records == 0
-            && c.ambiguous_time_records == 0
-            && c.invalid_cache_ttl_records == 0
-            && c.unmetered_files == 0
-            && c.unclassified_fork_prefix_records == 0
-            && c.pending_files == 0
-            && c.unknown_total_carry == 0
-            && c.missing_time_records == 0
-            && c.unknown_model_records == 0
-            && c.unsupported_fields == 0
-            && c.unknown_type_records == 0
-            && c.counter_resets == 0
-            && c.failed_call_records == 0
-            && c.unallocated_tokens == 0
-    });
+    let coverage_complete = !missing_logs
+        && statuses.iter().all(|s| {
+            let c = &s.coverage;
+            c.missing_backend_threads == 0
+                && c.negative_residual_records == 0
+                && c.orphan_usage_records == 0
+                && c.unclassified_usage_records == 0
+                && c.missing_identity_records == 0
+                && c.ambiguous_time_records == 0
+                && c.invalid_cache_ttl_records == 0
+                && c.unmetered_files == 0
+                && c.unclassified_fork_prefix_records == 0
+                && c.pending_files == 0
+                && c.unknown_total_carry == 0
+                && c.missing_time_records == 0
+                && c.unknown_model_records == 0
+                && c.unsupported_fields == 0
+                && c.unknown_type_records == 0
+                && c.counter_resets == 0
+                && c.failed_call_records == 0
+                && c.unallocated_tokens == 0
+        });
     let snapshot = Snapshot {
         recent_activity: Some(activity),
         schema_version: 1,

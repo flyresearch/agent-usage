@@ -9,10 +9,11 @@ pub(super) fn parse(
     let mut out = Parsed::default();
     let mut line = String::new();
     let mut session = None;
+    let mut ide_models = BTreeMap::new();
     let mut grok_state = grok::State::default();
     let mut chat = chats::Chat::default();
     if adapter == "gemini-chats" {
-        // Legacy JSON can span lines. Inspect the first object before selecting JSONL.
+        // Gemini writes both multiline documents and streams of JSON objects.
         chat.read_gemini(reader, &mut out, a)?;
     } else {
         loop {
@@ -40,6 +41,8 @@ pub(super) fn parse(
                 return Err(Error("invalid_jsonl"));
             }
             match adapter {
+                "copilot-otel" => exports::copilot(&mut out, a, &v)?,
+                "antigravity-jsonl" => exports::ide(&mut out, a, &v, &mut ide_models)?,
                 "pi-jsonl" => pi(&mut out, a, &v, &mut session)?,
                 "kimi-jsonl" => kimi(&mut out, a, &v)?,
                 "qwen-jsonl" => chat.qwen(&mut out, a, &v)?,

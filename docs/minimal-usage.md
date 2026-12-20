@@ -28,9 +28,14 @@
 | `qwen-jsonl` | Qwen projects 目录，仅 chats/*.jsonl |
 | `grok-jsonl` | Grok sessions 目录，仅 updates.jsonl |
 | `gemini-chats` | Gemini tmp 目录，仅 chats 下 JSON 和 JSONL |
+| `copilot-otel` | 显式配置 Copilot OTel 文件导出的专用目录，含轮转的 *.jsonl |
+| `cursor-export` | 每个来源只放一份 dashboard CSV 或含 usageEventsDisplay 的 JSON，账期不可重叠 |
+| `antigravity-jsonl` | IDE 已导出的 session_meta / usage JSONL 目录，与 agy 的数据库分开 |
 | [`dsh-jsonl`](dsh-adapter.md) | 递归读取目录中的 DSH `session*.jsonl` 与 `session*.jsonl.zstd`（通常配置 `$DSH_HOME/sessions`） |
 | [`agy-sqlite`](agy-adapter.md) | 数据库文件，或只检查直接子文件的目录（`.db`、`.sqlite`） |
 | [`hermes-sqlite`](hermes-adapter.md)、[`openclaw-sqlite`](openclaw-adapter.md) | 数据库文件，逐个列出 |
+
+Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同步。仅导入可信的本地文件，避免重复配置同一账号或同时导入镜像数据。配置新来源前先同步升级汇总端和 UI，旧版会拒绝未知 agent。
 
 将示例占位符换成已授权的绝对路径。配置文件内不会展开 `~` 或环境变量。
 

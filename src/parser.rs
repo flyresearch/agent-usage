@@ -3,6 +3,7 @@
 mod chats;
 mod codex_records;
 mod dsh;
+mod exports;
 mod grok;
 mod metered;
 pub(crate) mod opencode;
@@ -299,9 +300,18 @@ pub fn parse_with_policy(
 ) -> Result<Parsed> {
     if matches!(
         adapter,
-        "pi-jsonl" | "kimi-jsonl" | "qwen-jsonl" | "gemini-chats" | "grok-jsonl"
+        "pi-jsonl"
+            | "kimi-jsonl"
+            | "qwen-jsonl"
+            | "gemini-chats"
+            | "grok-jsonl"
+            | "copilot-otel"
+            | "antigravity-jsonl"
     ) {
         return sessions::parse(reader, adapter, aliases);
+    }
+    if adapter == "cursor-export" {
+        return exports::cursor(reader, aliases);
     }
     if adapter == "opencode-json" {
         return opencode::legacy(reader, aliases);

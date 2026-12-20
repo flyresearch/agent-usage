@@ -4,24 +4,34 @@ use chrono::{DateTime, FixedOffset, Utc};
 use std::collections::BTreeMap;
 
 pub const WINDOW_SECONDS: i64 = 600;
+const ADAPTERS: &[(&str, &str)] = &[
+    ("codex-jsonl", "codex"),
+    ("claude-jsonl", "claude"),
+    ("workbuddy-jsonl", "workbuddy"),
+    ("dsh-jsonl", "dsh"),
+    ("agy-sqlite", "agy"),
+    ("hermes-sqlite", "hermes"),
+    ("openclaw-sqlite", "openclaw"),
+    ("openclaw-codex-jsonl", "openclaw"),
+    ("opencode-sqlite", "opencode"),
+    ("opencode-json", "opencode"),
+    ("pi-jsonl", "pi"),
+    ("kimi-jsonl", "kimi"),
+    ("qwen-jsonl", "qwen"),
+    ("grok-jsonl", "grok"),
+    ("gemini-chats", "gemini"),
+    ("copilot-otel", "copilot"),
+    ("cursor-export", "cursor"),
+    ("antigravity-jsonl", "antigravity"),
+];
 pub fn agent(adapter: &str) -> &'static str {
-    match adapter {
-        "codex-jsonl" => "codex",
-        "claude-jsonl" => "claude",
-        "workbuddy-jsonl" => "workbuddy",
-        "dsh-jsonl" => "dsh",
-        "agy-sqlite" => "agy",
-        "hermes-sqlite" => "hermes",
-        "openclaw-sqlite" | "openclaw-codex-jsonl" => "openclaw",
-        "opencode-sqlite" => "opencode",
-        "opencode-json" => "opencode",
-        "pi-jsonl" => "pi",
-        "kimi-jsonl" => "kimi",
-        "qwen-jsonl" => "qwen",
-        "grok-jsonl" => "grok",
-        "gemini-chats" => "gemini",
-        _ => "unknown",
-    }
+    ADAPTERS
+        .iter()
+        .find_map(|&(key, name)| (key == adapter).then_some(name))
+        .unwrap_or("unknown")
+}
+pub(crate) fn known_agent(name: &str) -> bool {
+    ADAPTERS.iter().any(|&(_, agent)| agent == name)
 }
 pub fn project(
     config: &Config,
@@ -150,7 +160,7 @@ pub fn validate(value: &RecentActivity, snapshot: &Snapshot) -> Result<()> {
     for bucket in &value.buckets {
         if bucket.timestamp <= start
             || bucket.timestamp > value.as_of
-            || !crate::discover::known_agent(&bucket.agent)
+            || !crate::activity::known_agent(&bucket.agent)
             || !seen.insert((bucket.timestamp, &bucket.agent))
         {
             return Err(Error("invalid_snapshot"));

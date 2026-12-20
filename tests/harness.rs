@@ -158,3 +158,85 @@ fn gemini_legacy_and_stream() {
     .unwrap();
     assert_eq!(s.totals.array(), [12, 2, 0, 3, 4]);
 }
+
+#[test]
+fn cursor_exports_preserve_distinct_rows_and_reject_overlap() {
+    let row = json!({"timestamp":"1767283200000","model":"fixture","tokenUsage":{"inputTokens":"7","outputTokens":4,"cacheReadTokens":2,"cacheWriteTokens":1}});
+    let s = scan(
+        "cursor-export",
+        "usage.json",
+        &[json!({"partial":true,"usageEventsDisplay":[row,row]})],
+    )
+    .unwrap();
+    assert_eq!(s.totals.array(), [14, 4, 2, 8, 0]);
+    assert!(!s.coverage_complete);
+    let dir = tempfile::tempdir().unwrap();
+    let c = config(dir.path(), "cursor-export");
+    let csv="Date,Kind,Model,Input (w/ Cache Write),Input (w/o Cache Write),Cache Read,Output Tokens,Total Tokens\n2026-01-01T00:00:00Z,\"a,b\",fixture,1,7,2,4,14\n";
+    fs::write(dir.path().join("a.csv"), csv).unwrap();
+    assert_eq!(collect(&c, None).unwrap().totals.array(), [7, 2, 1, 4, 0]);
+    fs::write(dir.path().join("b.csv"), csv).unwrap();
+    assert_eq!(collect(&c, None).unwrap_err().0, "overlapping_exports");
+}
+
+#[test]
+fn copilot_chat_only() {
+    let mut span = json!({"type":"span","traceId":"trace","spanId":"span","endTime":[1767283200,0],"attributes":{"gen_ai.operation.name":"chat","gen_ai.response.model":"fixture","gen_ai.usage.input_tokens":10,"gen_ai.usage.output_tokens":6,"gen_ai.usage.cache_read.input_tokens":2,"gen_ai.usage.cache_write.input_tokens":1,"gen_ai.usage.reasoning.output_tokens":2}});
+    let mut parent = span.clone();
+    parent["attributes"]["gen_ai.operation.name"] = json!("invoke_agent");
+    let s = scan(
+        "copilot-otel",
+        "trace.jsonl",
+        &[span.clone(), parent, span.clone()],
+    )
+    .unwrap();
+    assert_eq!(s.totals.array(), [7, 2, 1, 4, 2]);
+    span["attributes"]["gen_ai.usage.reasoning.output_tokens"] = json!(7);
+    assert!(scan("copilot-otel", "trace.jsonl", &[span]).is_err());
+}
+
+#[test]
+fn ide_uses_matching_session_and_response_identity() {
+    let header = json!({"type":"session_meta","sessionId":"s","modelId":"fixture"});
+    let row = json!({"type":"usage","responseId":"r","sessionId":"s","input":3,"output":2,"reasoning":1,"timestamp":1767283200000i64});
+    let s = scan(
+        "antigravity-jsonl",
+        "export.jsonl",
+        &[header, row.clone(), row],
+    )
+    .unwrap();
+    assert_eq!(s.rows[0].model, "fixture");
+    assert_eq!(s.totals.array(), [3, 0, 0, 2, 1]);
+}
+#[test]
+fn harness_discovery_filters_and_pending_tail() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        ".pi/agent/sessions",
+        ".kimi/sessions",
+        ".kimi-code/sessions",
+        ".grok/sessions",
+        ".qwen/projects",
+        ".gemini/tmp",
+        ".config/tokscale/antigravity-cache/sessions",
+    ] {
+        fs::create_dir_all(dir.path().join(name)).unwrap();
+    }
+    let mut c = config(dir.path(), "pi-jsonl");
+    c.sources = discover::discover_in_home(dir.path(), false)
+        .unwrap()
+        .sources;
+    assert_eq!(c.sources.len(), 6);
+    fs::write(dir.path().join(".kimi/sessions/context.jsonl"), "unrelated").unwrap();
+    fs::write(dir.path().join(".pi/agent/sessions/partial.jsonl"), "{").unwrap();
+    let s = collect(&c, None).unwrap();
+    assert!(!s.coverage_complete);
+    assert_eq!(s.sources.iter().map(|s| s.files).sum::<u64>(), 1);
+    assert_eq!(
+        s.sources
+            .iter()
+            .map(|s| s.coverage.pending_files)
+            .sum::<u64>(),
+        1
+    );
+}

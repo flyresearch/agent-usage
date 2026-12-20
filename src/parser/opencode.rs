@@ -15,7 +15,7 @@ fn message(
         Some("user") if !v2 => return Ok(()),
         _ => return Err(Error("unsupported_message_role")),
     }
-    let Some(id) = text(&v["id"]).or(row_id) else {
+    let Some(id) = text(&v["id"]).or(row_id.filter(|s| !s.is_empty())) else {
         out.coverage.missing_identity_records += 1;
         return Ok(());
     };

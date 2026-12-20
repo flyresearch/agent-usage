@@ -56,3 +56,5 @@ The OpenClaw adapter and compressed Codex rollout reader use crates.io `zstd = 0
 ## Additional harness formats
 
 Reviewed the on-disk formats in [tokscale-core sessions](https://github.com/Nanako0129/tokscale-core/tree/2d64ec420e696486278e2190d1a1cef663008589/src/sessions) at the UI gitlink `2d64ec420e696486278e2190d1a1cef663008589` (MIT, Junho Yeo, attribution above). Independently implemented OpenCode, Pi, Kimi, Qwen, Grok and Gemini projections. No upstream scanner, configuration lookup, fallback model, filesystem time fallback or provider code is linked. Grok uses recorded totals to check reasoning overlap.
+
+For the same gitlink, reviewed Copilot span attributes, Cursor dashboard headers and Antigravity usage export fields. The collector implements local imports only. CSV parsing uses [rust-csv](https://github.com/BurntSushi/rust-csv) csv 1.4.0 and csv-core 0.1.13 (Unlicense/MIT) with [ryu](https://github.com/dtolnay/ryu) 1.0.23 (Apache-2.0 OR BSL-1.0), pinned by Cargo.lock with registry checksums.

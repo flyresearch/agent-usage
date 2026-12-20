@@ -259,3 +259,44 @@ fn configuration_identity_matches_collection_and_does_not_access_sources() {
     assert_eq!(serde_json::from_slice::<Value>(&after.stdout).unwrap(), id);
     assert!(!t.path().join("source").exists());
 }
+
+#[test]
+fn offline_harness_activity_survives_cache_without_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("pi");
+    fs::create_dir(&source).unwrap();
+    let message = json!({"id":"private-identity","timestamp":chrono::Utc::now().to_rfc3339(),"type":"message","message":{"role":"assistant","model":"fixture-model","content":"private-content","usage":{"input":4,"output":2}}});
+    fs::write(source.join("session.jsonl"), format!("{message}\n")).unwrap();
+    let config = json!({"schema_version":1,"host_id":"host","sources":[{"id":"local","adapter":"pi-jsonl","paths":[source]}],"model_aliases":{}});
+    fs::write(dir.path().join("config"), config.to_string()).unwrap();
+    for hits in [0, 1] {
+        let result = run(
+            dir.path(),
+            &[
+                "collect",
+                "--config",
+                "config",
+                "--cache",
+                "cache",
+                "--output",
+                "snapshot",
+                "--summary",
+            ],
+        );
+        assert!(result.status.success());
+        assert!(result.stderr.is_empty());
+        let summary: Value = serde_json::from_slice(&result.stdout).unwrap();
+        assert_eq!(summary["known_total_tokens"], 6);
+        let saved = fs::read_to_string(dir.path().join("snapshot")).unwrap();
+        let snapshot: Value = serde_json::from_str(&saved).unwrap();
+        assert_eq!(snapshot["sources"][0]["cache_hits"], hits);
+        assert_eq!(snapshot["recent_activity"]["buckets"][0]["agent"], "pi");
+        for output in [
+            saved,
+            summary.to_string(),
+            fs::read_to_string(dir.path().join("cache")).unwrap(),
+        ] {
+            assert!(!output.contains("private-"));
+        }
+    }
+}

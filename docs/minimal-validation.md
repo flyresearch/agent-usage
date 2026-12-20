@@ -79,3 +79,11 @@ incremental parsing remain open. The separate native UI has its own tests.
 Short collection runs cannot qualify the [extended trial](development-plan.md)
 or establish sustained CPU, memory or battery performance. The [evidence
 map](validation-matrix.md) separates completed checks from outstanding work.
+
+## p2b-22 harness checks
+
+Run `cargo test --locked --test harness`. Synthetic inputs exercise the actual
+collector, including WAL visibility, migration replay, model and token accounting,
+coverage, partial tails and overlapping exports. No machine configuration or real
+session data is required. These checks do not establish fleet rollout or complete
+historical coverage.

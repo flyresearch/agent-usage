@@ -1,6 +1,6 @@
 # 采集配置与快照 v1
 
-当前解析器为 `p2b-21`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
+当前解析器为 `p2b-22`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
 
 | 命令 | 行为 |
 |---|---|
@@ -27,7 +27,7 @@
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；从 `p2b-17` 起默认未列入 `model_aliases` 且满足标签校验的原始模型名直接原样导出（等价于 `passthrough`），含非法字符（如 `/`、`:`）或缺失模型仍归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`kimi-jsonl`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/模型输出标签限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；从 `p2b-17` 起默认未列入 `model_aliases` 且满足标签校验的原始模型名直接原样导出（等价于 `passthrough`），含非法字符（如 `/`、`:`）或缺失模型仍归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
 
 指纹是结构化配置的 SHA-256，包含主机、来源路径和顺序、别名及命名策略。单机配置指纹或解析器版本变化会使缓存失效。Fleet 顶层指纹针对独立的多机配置，不能与嵌套单机指纹比较。
 
@@ -37,7 +37,7 @@
 - `generated_at` 为 RFC3339 UTC，`timezone=Asia/Singapore`。
 - `complete=true` 表示所有已配置来源读取成功；`coverage_complete` 表示当前解析范围内无已知缺口，不保证日志保留完整或历史从未删除。
 - `sources[]`：source_id、status (`ok`/`empty`/`partial`/`unmetered`)、files、cache_hits、bytes_read、coverage。
-- `rows[]` 包含 `source_id`、`agent`、`model`、`day`、`time_basis`、`tokens` 和 `messages`。支持的 agent 为 `codex`、`claude`、`workbuddy`、`dsh`、`agy`、`hermes` 和 `openclaw`。
+- `rows[]` 包含 `source_id`、`agent`、`model`、`day`、`time_basis`、`tokens` 和 `messages`。支持的 agent 为 `codex`、`claude`、`workbuddy`、`dsh`、`agy`、`hermes`、`openclaw`、`opencode`、`pi`、`kimi`、`qwen`、`grok`、`gemini`、`copilot`、`cursor` 和 `antigravity`。
 - `day` 为新加坡日期或 null。事件用 `event_timestamp`，同日区间用 `aggregate_interval`，跨日或开放区间用 `unallocated_interval`，缺少可用时间用 `unallocated`。
 - 可选维度包括 `hour`、`execution_role`、`usage_kind`、`interval`、`backend` 和 `provider`。同一模型同一天可有多行。快照可含 `recent_activity` 和 `sqlite_version`。
 - `tokens` 和 `totals` 均为五个互斥非负 u64 整数：input、cache_read、cache_write、output、reasoning。求和溢出失败，不饱和截断。JavaScript 消费者须使用可保留 u64 精度的 JSON 解析方式。

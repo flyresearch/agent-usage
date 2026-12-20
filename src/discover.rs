@@ -149,14 +149,14 @@ const CANDIDATES: &[CandidateSpec] = &[
         rel_paths: &[".gemini/tmp"],
         env_dirs: &[],
     },
+    CandidateSpec {
+        id: "antigravity",
+        adapter: "antigravity-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".config/tokscale/antigravity-cache/sessions"],
+        env_dirs: &[],
+    },
 ];
-
-pub(crate) fn known_agent(name: &str) -> bool {
-    name != "unknown"
-        && CANDIDATES
-            .iter()
-            .any(|s| crate::activity::agent(s.adapter) == name)
-}
 
 pub fn resolve_default_home() -> Result<PathBuf> {
     if let Some(home) = env::var_os("HOME").filter(|v| !v.is_empty()) {
