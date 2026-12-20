@@ -109,3 +109,19 @@ collector, including WAL visibility, migration replay, model and token accountin
 coverage, partial tails and overlapping exports. No machine configuration or real
 session data is required. These checks do not establish fleet rollout or complete
 historical coverage.
+
+## Kimi wire qualification
+
+Run `cargo test --locked --test kimi` and `cargo test --locked --test harness`.
+The r26 macOS checks used isolated Kimi CLI 1.40.0 and Kimi Code 2.10.1
+(wire 1.5) with synthetic prompts and an OpenAI-compatible provider. Compare
+completed provider usage, including cached input, with the deduplicated wire
+and cold and warm collector totals. The live checks included continuation,
+a read tool, a fork, a child agent and automatic context compaction. An
+interrupted request had no final usage and remained a gap. Three concurrent
+local Fleet stores shared one scan. Prediction scope has synthetic tests only.
+
+The official migration test imported the conversation but omitted historical
+usage. Keeping the old wire alongside it preserved measured totals without
+duplication. Legacy sessions with no model evidence remain unknown. Test
+installs and data were isolated from the user's actual CLI configurations.

@@ -162,7 +162,7 @@ fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
                 Some("json" | "csv")
             )
         }
-        "kimi-jsonl" => return name == Some("wire.jsonl"),
+        "kimi-auto" | "kimi-jsonl" => return name == Some("wire.jsonl"),
         "grok-jsonl" => return name == Some("updates.jsonl"),
         "qwen-jsonl" => return chat && path.extension() == Some(OsStr::new("jsonl")),
         "gemini-chats" => {
@@ -448,6 +448,7 @@ fn collect_inner(
     let mut backend_turns = BTreeMap::new();
     let mut records: BTreeMap<(usize, String), Record> = BTreeMap::new();
     let mut grok_replays = BTreeMap::<usize, parser::grok::Replays>::new();
+    let mut kimi_links: BTreeMap<usize, (BTreeSet<String>, BTreeSet<String>)> = BTreeMap::new();
     let mut opencode = parser::opencode::History::default();
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
@@ -547,6 +548,7 @@ fn collect_inner(
                 "openclaw-codex-jsonl" => "codex-jsonl",
                 "opencode-auto" => "opencode-json",
                 "pi-auto" => "pi-jsonl",
+                "kimi-auto" => "kimi-jsonl",
                 other => other,
             };
             // Limit to size observed at scan start. A concurrent append is left
@@ -608,6 +610,11 @@ fn collect_inner(
         }
         if crate::activity::agent(&config.sources[i].adapter) == "opencode" {
             opencode.observe(&parsed)?;
+        }
+        if crate::activity::agent(&config.sources[i].adapter) == "kimi" {
+            let (summaries, children) = kimi_links.entry(i).or_default();
+            summaries.extend(parsed.kimi_summaries.iter().cloned());
+            children.extend(parsed.kimi_children.iter().cloned());
         }
         if config.sources[i].adapter == "grok-jsonl" {
             grok_replays.entry(i).or_default().observe(&parsed)?;
@@ -710,6 +717,10 @@ fn collect_inner(
             );
         }
     }
+    for (i, (summaries, children)) in kimi_links {
+        statuses[i].coverage.unclassified_usage_records +=
+            summaries.difference(&children).count() as u64;
+    }
     opencode.reconcile(&mut records);
     for (source, replays) in grok_replays {
         *active_source = Some(config.sources[source].id.clone());
@@ -729,6 +740,7 @@ fn collect_inner(
                         | "opencode-auto"
                         | "pi-auto"
                         | "pi-jsonl"
+                        | "kimi-auto"
                         | "kimi-jsonl"
                         | "qwen-jsonl"
                         | "grok-jsonl"

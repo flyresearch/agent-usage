@@ -18,6 +18,7 @@ const ADAPTERS: &[(&str, &str)] = &[
     ("opencode-sqlite", "opencode"),
     ("opencode-json", "opencode"),
     ("pi-jsonl", "pi"),
+    ("kimi-auto", "kimi"),
     ("kimi-jsonl", "kimi"),
     ("qwen-jsonl", "qwen"),
     ("grok-jsonl", "grok"),

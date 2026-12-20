@@ -4,7 +4,7 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.2.0 is experimental; source parser version r25, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi and OpenCode discovery.
+Package 0.2.0 is experimental; source parser version r26, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi, OpenCode and Kimi discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the [r25 deployment checks](minimal-validation.md#r25-fleet-validation). A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
@@ -15,13 +15,17 @@ The separate macOS app adapts the original Syrtis target. The earlier standalone
 ## Collector 0.2.0
 
 [Shared Fleet refresh](fleet.md#concurrent-coordinators) changes coordination
-and result freshness. The parser and file projections remain r25. Run
+and result freshness. It originally shipped with parser r25. Run
 `cargo test --locked --test shared_refresh -- --nocapture` for real-process
 concurrency, forced refresh, crash recovery, invalidation and timeout checks.
 
+## Parser r26
+
+Adds `kimi-auto` and reconciles Kimi Code wire 1.5 steps across forks, child agents and auxiliary operations. See the [qualification record](minimal-validation.md#kimi-wire-qualification). No snapshot schema change. The next revision is `r27`.
+
 ## Parser r25
 
-Retires model prefix filtering for every harness. A legacy `pattern` policy loads as the default for all sources and is omitted on save. Refresh to rebuild cached projections and replace previous snapshots. The next revision is `r26`.
+Retires model prefix filtering for every harness. A legacy `pattern` policy loads as the default for all sources and is omitted on save. Refresh to rebuild cached projections and replace previous snapshots.
 
 ## Parser r24
 

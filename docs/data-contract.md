@@ -73,7 +73,10 @@ Token 的十分钟平均速率，包含输入、缓存和输出，不表示模�
 ## p2b-22 引入的本地来源（p2b-23 口径）
 
 - OpenCode 使用消息 ID 跨旧 JSON 和两代 SQLite 表去重。相同身份的不同计数拒绝采集。跨表迁移和跨会话 fork 可能更换行 ID。没有共同 ID 时，只有创建和完成毫秒时间、模型、provider 及五项用量都相同的非零记录才参与匹配。保留所有不同的内嵌 ID，以及同一代存储同一会话内的最大并存条数。这是启发式去重，缺少计时证据时仍可能重复，完全同值且无内嵌 ID 的独立调用也可能碰撞。input、output、reasoning 和 cache.read/write 独立。
-- r24 起，Pi 将 reasoning 从 output 中拆出，cacheWrite1h 作为 cacheWrite 子集校验。子集超过父计数时保留父计数并标记覆盖缺口。Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。Kimi 使用 StatusUpdate.token_usage 或 turn 级 usage.record。新版按会话（无 sessionId 时使用文件身份）、agent、各事件及请求 ID 和时间区分记录。step.end 不独立加量，文件内无对应身份与用量的 usage.record 时报告覆盖缺口。原始模型别名优先，其次去除 kimi-code/ 前缀再应用模型策略。旧日志未记录模型时保持 unknown。
+- r24 起，Pi 将 reasoning 从 output 中拆出，cacheWrite1h 作为 cacheWrite 子集校验。子集超过父计数时保留父计数并标记覆盖缺口。Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。
+- Kimi CLI 旧版使用 StatusUpdate.token_usage 和 message_id，缺少模型时保持 unknown。早期平铺的 Kimi Code 事件保留原有请求身份及镜像校验。
+- r26 起，Kimi Code 嵌套事件以 usage.record 计量，按 agent、step.begin 的 UUID 和步骤内调用序号去重。只有同 UUID 的 step.end 与唯一调用的五个分项相符时才采用实际模型，用户显式别名优先。step.end、turn.ended 与父代理的 subagent.completed 均不另加量。子代理汇总按身份和用量摘要核对子文件，缺失或不符时报告缺口。
+- wire 1.5 的 session 和 prediction 记录按辅助请求计量。压缩只记录别名时保留别名。被取消且未记录用量的压缩保留失败诊断。对未知协议的非 turn 用量不推测。
 - Qwen 和 Gemini 在 total 可用时核对缓存是否已含在输入中。没有 total 时 Qwen 按 prompt 已含缓存，Gemini 有缓存时保留缺口。tool 归入输入，thoughts 独立。Gemini JSONL 同一文件的同 ID 更新保留末次，拒绝总数回退。
 - Grok 只计 turn_completed.usage。以 sessionId 内的 prompt_id 优先，eventId 作为后备，并通过同时出现两者的记录关联重放。模型归属或分项冲突拒绝刷新。modelUsage 必须与父计数核平，modelCalls 完整时核对总和。单模型可继承父级次数，多模型缺少明细时保留未知，不分摊父级次数。根据 totalTokens 判断 reasoning 是否已包含在 output 中。上下文计数不替代用量。
 - Copilot 只计已完成的 OTel chat span，包括带显式 span 类型的 CLI 记录和 VS Code copilot-chat 导出的无类型 client span，按 traceId/spanId 去重，忽略日志和 invoke_agent 汇总。缓存从输入、推理从输出扣除。仅有汇总或日志的文件视为未计量。

@@ -162,6 +162,15 @@ fn command(host: &HostConfig, timeout: Duration, force: bool) -> Command {
         }
     };
     command.env_clear();
+    // Resolve opt-in Kimi roots on their own machine. Never forward the
+    // coordinator's local paths to SSH or inherit any provider credentials.
+    if matches!(host.transport, Transport::Local { .. }) {
+        for name in ["KIMI_CODE_HOME", "KIMI_SHARE_DIR"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+    }
     for key in [
         "HOME",
         "USERPROFILE",

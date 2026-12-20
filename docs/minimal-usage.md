@@ -22,7 +22,7 @@
 |---|---|
 | `codex-jsonl`、`openclaw-codex-jsonl` | 递归读取目录中的 `.jsonl` 和 `.jsonl.zst`，两者须使用独立目录 |
 | `claude-jsonl`、[`workbuddy-jsonl`](workbuddy-adapter.md) | 递归读取目录中的 `.jsonl` |
-| `pi-auto` / `opencode-auto` | 每轮查找标准位置，`paths` 可为空或补充绝对路径 |
+| `pi-auto` / `opencode-auto` / `kimi-auto` | 每轮查找标准位置，`paths` 可为空或补充绝对路径 |
 | `opencode-sqlite` / `opencode-json` | OpenCode 的 opencode.db、opencode-next.db 文件 / storage/message 目录 |
 | `pi-jsonl` | Pi agent/sessions 目录 |
 | `kimi-jsonl` | Kimi CLI 或 Kimi Code 的 sessions 目录，仅 wire.jsonl |
@@ -52,19 +52,21 @@ Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同�
 }
 ```
 
-### 自动发现 Pi 和 OpenCode
+### 自动发现 Pi、OpenCode 和 Kimi
 
-从 r24 起可在来源列表中选用以下两项。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
+Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
 
 ```json
 [
   {"id":"pi","adapter":"pi-auto","paths":[]},
-  {"id":"opencode","adapter":"opencode-auto","paths":[]}
+  {"id":"opencode","adapter":"opencode-auto","paths":[]},
+  {"id":"kimi","adapter":"kimi-auto","paths":[]}
 ]
 ```
 
 - Pi 查找 `~/.pi/agent/sessions`、`~/.pi/free-agent/sessions`、Pi Free 模型散列目录下的 sessions，以及 `PI_CODING_AGENT_DIR` 下的 sessions 和 `PI_CODING_AGENT_SESSION_DIR`。额外的 `--session-dir` 目录可补入 `paths`。
 - OpenCode 查找默认和 `XDG_DATA_HOME` 下的 opencode 目录，读取旧版 `storage/message`、`opencode.db`、`opencode-next.db` 及已知渠道数据库。支持 `OPENCODE_DB` 绝对路径或相对数据目录的文件名。额外路径可填数据库文件或旧消息目录。
+- Kimi 查找 `~/.kimi/sessions`、`~/.kimi-code/sessions`、`KIMI_SHARE_DIR` 和 `KIMI_CODE_HOME` 下的 sessions。只读递归匹配 `wire.jsonl`，包含子代理。优先用同一来源覆盖所有根目录，避免跨来源重复计量。迁移后请保留旧 wire，历史聊天导入可能不含原始用量。
 - 只使用采集进程可见的环境变量。不会遍历整个 HOME、归档或备份。未发现任何可用路径时返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
 
 ### 模型与来源配置

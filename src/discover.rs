@@ -194,7 +194,7 @@ fn candidates(spec: &CandidateSpec, home: &Path, include_env: bool) -> Result<Ve
         for (var, suffix) in spec.env_dirs {
             if let Some(val) = env::var_os(var).filter(|v| !v.is_empty()) {
                 let mut base = PathBuf::from(val);
-                if var.starts_with("PI_") {
+                if var.starts_with("PI_") || var.starts_with("KIMI_") {
                     if let Ok(rest) = base.strip_prefix("~") {
                         base = home.join(rest);
                     }
@@ -276,6 +276,7 @@ pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> R
     for source in &mut resolved.sources {
         let agent = match source.adapter.as_str() {
             "pi-auto" => "pi",
+            "kimi-auto" => "kimi",
             "opencode-auto" => "opencode",
             _ => continue,
         };

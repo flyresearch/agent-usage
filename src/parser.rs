@@ -5,6 +5,7 @@ mod codex_records;
 mod dsh;
 mod exports;
 pub(crate) mod grok;
+mod kimi;
 mod metered;
 pub(crate) mod opencode;
 mod sessions;
@@ -59,6 +60,11 @@ pub struct Parsed {
     pub records: Vec<Record>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) grok_turns: Vec<grok::Turn>,
+    // Digests only: subagent summaries must be backed by a metered child wire.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) kimi_summaries: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) kimi_children: BTreeSet<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) opencode_copies: Vec<opencode::CopyHint>,
     pub coverage: Coverage,
