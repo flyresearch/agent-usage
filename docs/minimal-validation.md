@@ -125,3 +125,13 @@ The official migration test imported the conversation but omitted historical
 usage. Keeping the old wire alongside it preserved measured totals without
 duplication. Legacy sessions with no model evidence remain unknown. Test
 installs and data were isolated from the user's actual CLI configurations.
+
+## codex-magpie discovery
+
+Run `cargo test --locked --test codex_magpie`. Synthetic Codex rollouts under a
+temporary HOME cover `discover`, a missing root (`source_missing`), per-run
+rescans, warm-cache reuse, unchanged config identity, ignored archive copies and
+the overlap error against a duplicate manual `codex-jsonl` root. On a macOS
+source machine, a `codex-magpie-auto` collection matched an equivalent manual
+`codex-jsonl` config field for field, excluding generation time and config
+identity. Fleet rollout is not part of this check.

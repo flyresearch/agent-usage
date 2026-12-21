@@ -40,6 +40,14 @@ const CANDIDATES: &[CandidateSpec] = &[
         env_dirs: &[("CODEX_HOME", "sessions")],
     },
     CandidateSpec {
+        // codex-magpie runs Codex with its own CODEX_HOME under the data dir.
+        id: "codex-magpie",
+        adapter: "codex-jsonl",
+        kind: EntryKind::Directory,
+        rel_paths: &[".local/share/codex-magpie/codex/sessions"],
+        env_dirs: &[],
+    },
+    CandidateSpec {
         id: "claude",
         adapter: "claude-jsonl",
         kind: EntryKind::Directory,
@@ -274,10 +282,12 @@ fn candidates(spec: &CandidateSpec, home: &Path, include_env: bool) -> Result<Ve
 pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> Result<Config> {
     let mut resolved = config.clone();
     for source in &mut resolved.sources {
-        let agent = match source.adapter.as_str() {
-            "pi-auto" => "pi",
-            "kimi-auto" => "kimi",
-            "opencode-auto" => "opencode",
+        let (ids, parser_adapter): (&[&str], Option<&str>) = match source.adapter.as_str() {
+            "pi-auto" => (&["pi"], None),
+            "kimi-auto" => (&["kimi"], None),
+            "opencode-auto" => (&["opencode", "opencode-legacy"], None),
+            // Plain Codex rollouts in a separate CODEX_HOME keep Codex semantics.
+            "codex-magpie-auto" => (&["codex-magpie"], Some("codex-jsonl")),
             _ => continue,
         };
         *active = crate::label(&source.id).then(|| source.id.clone());
@@ -287,10 +297,7 @@ pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> R
             .iter()
             .filter_map(|p| fs::canonicalize(p).ok())
             .collect();
-        for spec in CANDIDATES
-            .iter()
-            .filter(|s| crate::activity::agent(s.adapter) == agent)
-        {
+        for spec in CANDIDATES.iter().filter(|s| ids.contains(&s.id)) {
             for path in candidates(spec, &home, true)? {
                 let root = match fs::canonicalize(&path) {
                     Ok(root) => root,
@@ -312,6 +319,9 @@ pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> R
         }
         if source.paths.is_empty() {
             return Err(Error("source_missing"));
+        }
+        if let Some(adapter) = parser_adapter {
+            source.adapter = adapter.to_string();
         }
     }
     *active = None;
