@@ -186,14 +186,6 @@ fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
     matches!(adapter, "codex-jsonl" | "openclaw-codex-jsonl") && is_jsonl_zst(path)
 }
 
-const AUTO: [&str; 5] = [
-    "pi-auto",
-    "opencode-auto",
-    "kimi-auto",
-    "codex-auto",
-    "claude-auto",
-];
-
 fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(usize, PathBuf)>> {
     config.validate_policy()?;
     if config.schema_version != 1 {
@@ -212,7 +204,7 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
         // Only an automatic source may resolve to no paths (nothing found yet).
         if !label(&s.id)
             || !ids.insert(&s.id)
-            || s.paths.is_empty() && !AUTO.contains(&s.adapter.as_str())
+            || s.paths.is_empty() && !crate::discover::is_auto(&s.adapter)
         {
             return Err(Error("invalid_source_config"));
         }
@@ -740,12 +732,15 @@ fn collect_inner(
     }
     *active_source = None;
     // Empty export locations provide no evidence of usage or of a real zero.
+    // An automatic source that found no location at all (harness not used on
+    // this host) is reported empty without that gap.
     let missing_logs = config
         .sources
         .iter()
         .zip(&statuses)
         .any(|(source, status)| {
             status.files == 0
+                && !source.paths.is_empty()
                 && matches!(
                     source.adapter.as_str(),
                     "opencode-json"

@@ -53,9 +53,9 @@ Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同�
 }
 ```
 
-### 自动发现 Pi、OpenCode 和 Kimi
+### 自动发现固定位置的来源
 
-Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
+Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持，Qwen Code、Grok Build、Gemini CLI、DSH、WorkBuddy、agy 和 Hermes 从 Collector 0.2.6 起支持。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
 
 ```json
 [
@@ -65,10 +65,24 @@ Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持。每次 
 ]
 ```
 
+后七类按下表查找（与 `discover` 的位置相同）。找到后按对应的手动 adapter 读取，规则与手动来源完全相同：
+
+| adapter | 查找位置 | 按此读取 |
+|---|---|---|
+| `qwen-auto` | `~/.qwen/projects` | `qwen-jsonl` |
+| `grok-auto` | `~/.grok/sessions` | `grok-jsonl` |
+| `gemini-auto` | `~/.gemini/tmp` | `gemini-chats` |
+| `dsh-auto` | `~/.dsh/sessions`、`DSH_HOME/sessions` | `dsh-jsonl` |
+| `workbuddy-auto` | `~/.workbuddy/projects`、`~/.codebuddy/projects` | `workbuddy-jsonl` |
+| `agy-auto` | `~/.gemini/antigravity-cli/conversations` | `agy-sqlite` |
+| `hermes-auto` | `~/.hermes/state.db` | `hermes-sqlite` |
+
+OpenClaw 不提供自动来源：主库与专属 Codex HOME 须成对配置，后者位置因安装而异，误配会与 Codex 重复计量。Copilot OTel、Cursor 导出和 Antigravity IDE 缓存是导出文件，位置由导出者决定，也须手动配置。
+
 - Pi 查找 `~/.pi/agent/sessions`、`~/.pi/free-agent/sessions`、Pi Free 模型散列目录下的 sessions，以及 `PI_CODING_AGENT_DIR` 下的 sessions 和 `PI_CODING_AGENT_SESSION_DIR`。额外的 `--session-dir` 目录可补入 `paths`。
 - OpenCode 查找默认和 `XDG_DATA_HOME` 下的 opencode 目录，读取旧版 `storage/message`、`opencode.db`、`opencode-next.db` 及已知渠道数据库。支持 `OPENCODE_DB` 绝对路径或相对数据目录的文件名。额外路径可填数据库文件或旧消息目录。
 - Kimi 查找 `~/.kimi/sessions`、`~/.kimi-code/sessions`、`KIMI_SHARE_DIR` 和 `KIMI_CODE_HOME` 下的 sessions。只读递归匹配 `wire.jsonl`，包含子代理。优先用同一来源覆盖所有根目录，避免跨来源重复计量。迁移后请保留旧 wire，历史聊天导入可能不含原始用量。
-- 只使用采集进程可见的环境变量。这三类来源只检查固定位置，不遍历 HOME、归档或备份。未发现任何可用路径时（例如这台机器还没用过该工具），来源仍以配置的 ID 出现在快照中，`files=0`、状态 `empty`，并使 `coverage_complete=false`：空位置既不能证明有用量，也不能证明真为零。手填在 `paths` 中的路径不存在时仍返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
+- 只使用采集进程可见的环境变量。这些来源只检查固定位置，不遍历 HOME、归档或备份。一个位置都没找到时（这台机器还没用过该工具），来源仍以配置的 ID 出现在快照中，`files=0`、状态 `empty`，不算覆盖缺口，因此可以在所有机器上预先启用。位置存在但没有日志时，与对应手动来源相同：Pi、OpenCode、Kimi、Qwen、Grok 和 Gemini 记为覆盖缺口（`coverage_complete=false`），因为空位置既不能证明有用量，也不能证明真为零。手填在 `paths` 中的路径不存在时仍返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
 
 ### 按目录规则自动发现 Codex 和 Claude Code
 

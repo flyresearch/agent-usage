@@ -179,7 +179,8 @@ fn opt_in_auto_rescans_pi_and_opencode_and_preserves_config_identity() {
     // Not used on this host yet: reported empty, never a real zero.
     let missing = run("collect");
     assert_eq!(missing["complete"], true, "{missing}");
-    assert_eq!(missing["coverage_complete"], false);
+    // No location at all is not a coverage gap.
+    assert_eq!(missing["coverage_complete"], true);
     let status = |s: &Value, id: &str| {
         s["sources"]
             .as_array()
@@ -229,4 +230,99 @@ fn opt_in_auto_rescans_pi_and_opencode_and_preserves_config_identity() {
     assert_eq!(warm["sources"][0]["cache_hits"], 4);
     assert_eq!(warm["sources"][1]["cache_hits"], 1);
     assert_eq!(fs::read_to_string(file).unwrap(), config.to_string());
+}
+
+#[test]
+fn fixed_location_auto_sources_before_and_after_first_use() {
+    let t = TempDir::new().unwrap();
+    let home = t.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let file = t.path().join("config");
+    let cache = t.path().join("cache");
+    let autos = [
+        "qwen",
+        "grok",
+        "gemini",
+        "dsh",
+        "workbuddy",
+        "agy",
+        "hermes",
+    ];
+    let write = |extra: Option<&std::path::Path>| {
+        let sources: Vec<Value> = autos
+            .iter()
+            .map(|a| {
+                let paths: Vec<Value> = match (a, extra) {
+                    (&"qwen", Some(p)) => vec![json!(p)],
+                    _ => vec![],
+                };
+                json!({"id":a,"adapter":format!("{a}-auto"),"paths":paths})
+            })
+            .collect();
+        let config = json!({"schema_version":1,"host_id":"local","sources":sources});
+        fs::write(&file, config.to_string()).unwrap();
+    };
+    let run = |mode: &str| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_agent-usage"));
+        cmd.env("HOME", &home)
+            .env_remove("DSH_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .args([mode, "--config"])
+            .arg(&file);
+        if mode == "collect" {
+            cmd.arg("--cache").arg(&cache);
+        }
+        serde_json::from_slice::<Value>(&cmd.output().unwrap().stdout).unwrap()
+    };
+    let status = |s: &Value, id: &str| {
+        s["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["source_id"] == id)
+            .map(|x| x["status"].as_str().unwrap().to_string())
+            .unwrap()
+    };
+    write(None);
+    let identity = run("config-id")["configuration_fingerprint"].clone();
+
+    // None of the harnesses has been used: every source is empty and the host
+    // has no coverage gap.
+    let none = run("collect");
+    assert_eq!(none["complete"], true, "{none}");
+    assert_eq!(none["coverage_complete"], true);
+    for a in autos {
+        assert_eq!(status(&none, a), "empty", "{a}");
+    }
+
+    // A location that exists without logs keeps the export gap rule.
+    fs::create_dir_all(home.join(".grok/sessions")).unwrap();
+    let bare = run("collect");
+    assert_eq!(bare["complete"], true, "{bare}");
+    assert_eq!(status(&bare, "grok"), "empty");
+    assert_eq!(bare["coverage_complete"], false);
+    fs::remove_dir_all(home.join(".grok")).unwrap();
+
+    // First use: the source becomes the concrete adapter and counts usage.
+    let chats = home.join(".qwen/projects/p/chats");
+    fs::create_dir_all(&chats).unwrap();
+    let q = json!({"type":"assistant","sessionId":"s","timestamp":"2026-01-01T00:00:00Z","model":"fixture","usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4,"cachedContentTokenCount":3,"thoughtsTokenCount":2,"totalTokenCount":16}});
+    fs::write(chats.join("q.jsonl"), format!("{q}\n")).unwrap();
+    let used = run("collect");
+    assert_eq!(used["complete"], true, "{used}");
+    assert_eq!(used["coverage_complete"], true);
+    assert_eq!(status(&used, "qwen"), "ok");
+    assert_eq!(used["totals"]["input"], 7);
+    assert!(used["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|r| r["agent"] == "qwen"));
+    assert_eq!(run("config-id")["configuration_fingerprint"], identity);
+
+    // An explicit extra path is still required to exist.
+    write(Some(&t.path().join("absent")));
+    let missing = run("collect");
+    assert_eq!(missing["error"], "source_missing", "{missing}");
+    assert_eq!(missing["source_id"], "qwen");
 }

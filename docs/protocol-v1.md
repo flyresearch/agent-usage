@@ -27,7 +27,7 @@
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`pi-auto`、`opencode-auto`、`kimi-jsonl`、`kimi-auto`、`codex-auto`、`claude-auto`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/显式别名值限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；默认按 `passthrough` 导出有效模型 ID，r24 起支持命名空间和版本标签。r25 起读取旧 `pattern` 配置时忽略整项，全来源自动识别。模型名不合规或缺失时归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`pi-auto`、`opencode-auto`、`kimi-jsonl`、`kimi-auto`、`codex-auto`、`claude-auto`、`qwen-jsonl`、`qwen-auto`、`grok-jsonl`、`grok-auto`、`gemini-chats`、`gemini-auto`、`dsh-auto`、`workbuddy-auto`、`agy-auto`、`hermes-auto`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/显式别名值限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；默认按 `passthrough` 导出有效模型 ID，r24 起支持命名空间和版本标签。r25 起读取旧 `pattern` 配置时忽略整项，全来源自动识别。模型名不合规或缺失时归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
 
 ### 自动来源
 

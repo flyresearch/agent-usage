@@ -189,3 +189,13 @@ checks that `codex-auto` and `claude-auto` with nothing found are reported
 `empty` without failing, that an unused rule source sits next to a populated one
 and keeps its passthrough policy, that a later root replaces the empty entry,
 and that extra `paths` matching nothing still fail with `source_missing`.
+
+## Fixed-location automatic sources
+
+`tests/discover.rs` enables all seven fixed-location automatic sources added in
+0.2.6 on an empty HOME: each is `empty` and the host has no coverage gap. An
+existing Grok location without logs is `empty` with `coverage_complete=false`.
+A Qwen fixture in the default location is read as `qwen-jsonl` with its usage
+counted, the configuration identity stays the same throughout, and a missing
+explicit extra path still fails with `source_missing`. The Pi/OpenCode check
+from 0.2.5 now expects no coverage gap when nothing is installed.

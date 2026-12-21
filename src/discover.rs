@@ -267,14 +267,35 @@ fn candidates(spec: &CandidateSpec, home: &Path, include_env: bool) -> Result<Ve
 /// fails the host nor disappears from the snapshot.
 /// Rule sources (`codex-auto`, `claude-auto`) become one concrete source per
 /// discovered root; see [`expand_rule_sources`].
+/// Automatic sources that check fixed locations: adapter, the [`CANDIDATES`]
+/// they read, and the concrete adapter a found source becomes (`None` keeps
+/// the automatic adapter, whose parser handles several layouts).
+pub(crate) const FIXED_AUTO: &[(&str, &[&str], Option<&str>)] = &[
+    ("pi-auto", &["pi"], None),
+    ("kimi-auto", &["kimi"], None),
+    ("opencode-auto", &["opencode", "opencode-legacy"], None),
+    ("qwen-auto", &["qwen"], Some("qwen-jsonl")),
+    ("grok-auto", &["grok"], Some("grok-jsonl")),
+    ("gemini-auto", &["gemini"], Some("gemini-chats")),
+    ("dsh-auto", &["dsh"], Some("dsh-jsonl")),
+    ("workbuddy-auto", &["workbuddy"], Some("workbuddy-jsonl")),
+    ("agy-auto", &["agy"], Some("agy-sqlite")),
+    ("hermes-auto", &["hermes"], Some("hermes-sqlite")),
+];
+
+/// Whether an adapter is resolved by automatic discovery.
+pub(crate) fn is_auto(adapter: &str) -> bool {
+    FIXED_AUTO.iter().any(|(a, _, _)| *a == adapter) || RULES.iter().any(|r| r.auto == adapter)
+}
+
 pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> Result<Config> {
     let mut resolved = config.clone();
     for source in &mut resolved.sources {
-        let ids: &[&str] = match source.adapter.as_str() {
-            "pi-auto" => &["pi"],
-            "kimi-auto" => &["kimi"],
-            "opencode-auto" => &["opencode", "opencode-legacy"],
-            _ => continue,
+        let Some(&(_, ids, concrete)) = FIXED_AUTO
+            .iter()
+            .find(|(a, _, _)| *a == source.adapter.as_str())
+        else {
+            continue;
         };
         *active = crate::label(&source.id).then(|| source.id.clone());
         let home = resolve_default_home()?;
@@ -302,6 +323,9 @@ pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> R
                 seen.push(root.clone());
                 source.paths.push(root);
             }
+        }
+        if let Some(adapter) = concrete.filter(|_| !source.paths.is_empty()) {
+            source.adapter = adapter.into();
         }
     }
     expand_rule_sources(&mut resolved, active)?;
