@@ -73,7 +73,7 @@ Token 的十分钟平均速率，包含输入、缓存和输出，不表示模�
 ## p2b-22 引入的本地来源（p2b-23 口径）
 
 - OpenCode 使用消息 ID 跨旧 JSON 和两代 SQLite 表去重。相同身份的不同计数拒绝采集。跨表迁移和跨会话 fork 可能更换行 ID。没有共同 ID 时，只有创建和完成毫秒时间、模型、provider 及五项用量都相同的非零记录才参与匹配。保留所有不同的内嵌 ID，以及同一代存储同一会话内的最大并存条数。这是启发式去重，缺少计时证据时仍可能重复，完全同值且无内嵌 ID 的独立调用也可能碰撞。input、output、reasoning 和 cache.read/write 独立。
-- r24 起，Pi 将 reasoning 从 output 中拆出，cacheWrite1h 作为 cacheWrite 子集校验。子集超过父计数时保留父计数并标记覆盖缺口。Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。
+- r24 起，Pi 将 reasoning 从 output 中拆出，cacheWrite1h 作为 cacheWrite 子集校验。子集超过父计数时保留父计数并标记覆盖缺口。r28 起 Codex response 记录同样处理 reasoning 超过 output 的情况（记 `unclassified_usage_records`），旧格式累计仍严格失败。Pi 使用 assistant message 的 usage，优先用响应 ID，其次用消息 ID 与原始时间。
 - Kimi CLI 旧版使用 StatusUpdate.token_usage 和 message_id，缺少模型时保持 unknown。早期平铺的 Kimi Code 事件保留原有请求身份及镜像校验。
 - r26 起，Kimi Code 嵌套事件以 usage.record 计量，按 agent、step.begin 的 UUID 和步骤内调用序号去重。只有同 UUID 的 step.end 与唯一调用的五个分项相符时才采用实际模型，用户显式别名优先。step.end、turn.ended 与父代理的 subagent.completed 均不另加量。子代理汇总按身份和用量摘要核对子文件，缺失或不符时报告缺口。
 - wire 1.5 的 session 和 prediction 记录按辅助请求计量。压缩只记录别名时保留别名。被取消且未记录用量的压缩保留失败诊断。对未知协议的非 turn 用量不推测。

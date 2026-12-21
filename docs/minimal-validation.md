@@ -171,3 +171,11 @@ The other 17 files gave identical rows and coverage under r26 and r27, and the
 whole root collected completely with no unknown models. On a macOS source
 machine, r26 and r27 produced identical rows (572 keys) and coverage for every
 configured source.
+
+## Codex reasoning split (r28)
+
+`tests/codex_records.rs` checks that a response record with reasoning above
+output keeps the parent output, reports one `unclassified_usage_records` even
+when replayed, still verifies its mirror, does not reject later valid reasoning
+after a dropped cumulative split, and that legacy counters still fail with
+`invalid_reasoning_subset`.

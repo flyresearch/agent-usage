@@ -24,6 +24,7 @@
 6. 同 source 的相同 thread 同时存在 legacy-only 和 response 格式文件时，无法证明跨格式去重则失败。普通 response 文件复制按身份去重；单文件有序升级前缀允许。
 7. cache_read 和 cache_write 均为 input 子集，非缓存 input 扣除二者，子集和超出父计数失败。reasoning 为 output 子集。见 [官方 cache-write 测试](https://github.com/openai/codex/blob/092d3acd6bec3e3a14bdc7e7a2810ab628ab759d/codex-rs/codex-api/src/sse/responses.rs#L849)。
 8. response reported total 不等于已知 input+output 时，明确报告 unclassified_response_total；不把差额补入可信分项。
+9. r28 起，response 记录的 reasoning 超过 output、但 input+output 与 total 一致时，参照 Pi 保留父计数：reasoning 不拆出、留在 output，该 response 首次计入时记 `unclassified_usage_records`（重放不重复记）。turn/thread 累计与镜像按同一口径读取；累计本身拆分被放弃时，不再用它核对 reasoning。旧格式 token_count 累计仍按子集规则严格失败。
 
 coverage 包含 response_usage_records、mirrored_usage_records、context_estimate_records。usage_records 是观察到的 usage 行数，包含镜像，不能解释为调用次数。parser 版本改变时缓存失效。
 

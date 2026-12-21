@@ -4,13 +4,24 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.2.3 is experimental; source parser version r27, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
+Package 0.2.4 is experimental; source parser version r28, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the [r25 deployment checks](minimal-validation.md#r25-fleet-validation). A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
 Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Legacy prefix rules are ignored. Choose `explicit` only for an alias-only allowlist. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
+
+## Collector 0.2.4 · Parser r28
+
+Codex response records whose reasoning exceeds output, while input+output and
+the reported total agree, no longer fail the source with
+`invalid_reasoning_subset`. As for Pi, the parent output is kept, reasoning is
+not split out, and the record adds `unclassified_usage_records` (the source
+becomes `partial`). Only the response-format path is lenient; legacy
+`token_count` counters stay strict. See [Codex response usage](codex-response-usage.md)
+and the [validation record](minimal-validation.md#codex-reasoning-split-r28).
+No snapshot schema change. The next revision is `r29`.
 
 ## Collector 0.2.3 · Parser r27
 
@@ -22,8 +33,7 @@ was counted. r27 accepts that mirror only under the exact conditions in
 [Codex response usage](codex-response-usage.md); every other mismatch still
 fails. Counted usage and cached results for other files do not change, but the
 revision bump rebuilds caches. No snapshot schema change. See the
-[validation record](minimal-validation.md#codex-lagging-mirror-r27). The next
-revision is `r28`.
+[validation record](minimal-validation.md#codex-lagging-mirror-r27).
 
 ## Collector 0.2.2
 

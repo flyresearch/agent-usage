@@ -1,7 +1,7 @@
 //! Response-level Codex records (source contract pinned in docs/codex-response-usage.md).
 //! No provider SDK or upstream implementation is linked/copied.
 use super::{
-    canonical, codex_usage, day, model, number, string_event_hour, string_event_second,
+    canonical, codex_response_usage, day, model, number, string_event_hour, string_event_second,
     unknown_fields, Parsed, Record,
 };
 use crate::protocol::*;
@@ -122,7 +122,7 @@ impl ResponseUsage {
         {
             return Err(Error("conflicting_response_thread"));
         }
-        let usage = codex_usage(&p["usage"], cov)?;
+        let (usage, split_dropped) = codex_response_usage(&p["usage"], cov)?;
         // A response record must contain the actual parent buckets, not only a
         // reported total. The latter has no reliable billable decomposition.
         number(&p["usage"], "input_tokens", true)?;
@@ -135,8 +135,14 @@ impl ResponseUsage {
             out.codex_turns.insert(hash(turn_id.as_bytes()));
         }
         for name in ["turn_token_usage", "thread_token_usage"] {
-            let cumulative = codex_usage(&p[name], cov)?;
-            if usage.iter().zip(cumulative).any(|(a, b)| *a > b) {
+            let (cumulative, dropped) = codex_response_usage(&p[name], cov)?;
+            // A dropped cumulative split says nothing about reasoning.
+            if usage
+                .iter()
+                .zip(cumulative)
+                .enumerate()
+                .any(|(k, (a, b))| *a > b && !(dropped && k == 3))
+            {
                 return Err(Error("invalid_response_cumulative"));
             }
         }
@@ -212,6 +218,9 @@ impl ResponseUsage {
             self.pending = None;
             return Ok(());
         }
+        if split_dropped {
+            cov.unclassified_usage_records += 1;
+        }
         self.signatures
             .insert(key.clone(), (signature, records.len()));
         self.last = Some(usage);
@@ -255,13 +264,13 @@ impl ResponseUsage {
         let total = info
             .get("total_token_usage")
             .filter(|t| !t.is_null())
-            .map(|t| codex_usage(t, cov))
+            .map(|t| codex_response_usage(t, cov).map(|(t, _)| t))
             .transpose()?;
         let last = info
             .get("last_token_usage")
             .filter(|t| !t.is_null())
             .ok_or(Error("unmatched_response_mirror"))?;
-        let usage = codex_usage(last, cov)?;
+        let (usage, _) = codex_response_usage(last, cov)?;
         number(last, "input_tokens", true)?;
         number(last, "output_tokens", true)?;
         if self.compacted && usage == [0; 5] && number(last, "total_tokens", false)? > 0 {

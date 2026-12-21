@@ -145,6 +145,16 @@ pub(crate) fn model(raw: Option<&str>, aliases: &ModelResolver<'_>, cov: &mut Co
 }
 // Raw Codex counters: input and output INCLUDE their child buckets.
 fn codex_usage(v: &Value, cov: &mut Coverage) -> Result<[u64; 5]> {
+    codex_counters(v, false, cov).map(|(a, _)| a)
+}
+/// Response-format counters. Some providers report more reasoning than output
+/// while the parent buckets and total agree; as for Pi, keep the parent count
+/// and drop the impossible split (reasoning stays inside output). The flag
+/// tells the caller to report the gap.
+fn codex_response_usage(v: &Value, cov: &mut Coverage) -> Result<([u64; 5], bool)> {
+    codex_counters(v, true, cov)
+}
+fn codex_counters(v: &Value, lenient: bool, cov: &mut Coverage) -> Result<([u64; 5], bool)> {
     if !v.is_object() {
         return Err(Error("unsupported_usage_shape"));
     }
@@ -164,8 +174,12 @@ fn codex_usage(v: &Value, cov: &mut Coverage) -> Result<[u64; 5]> {
     } else {
         number(v, "cache_read_input_tokens", false)?
     };
-    let r = number(v, "reasoning_output_tokens", false)?;
+    let mut r = number(v, "reasoning_output_tokens", false)?;
     let w = number(v, "cache_write_input_tokens", false)?;
+    let dropped = lenient && r > o;
+    if dropped {
+        r = 0;
+    }
     canonical([i, c, o, r, w])?;
     if v.get("total_tokens").is_some()
         && number(v, "total_tokens", true)? < i.checked_add(o).ok_or(Error("token_overflow"))?
@@ -185,7 +199,7 @@ fn codex_usage(v: &Value, cov: &mut Coverage) -> Result<[u64; 5]> {
         ],
         cov,
     );
-    Ok([i, c, o, r, w])
+    Ok(([i, c, o, r, w], dropped))
 }
 fn canonical(a: [u64; 5]) -> Result<Tokens> {
     let t = Tokens {

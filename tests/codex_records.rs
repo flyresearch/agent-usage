@@ -228,6 +228,62 @@ fn stale_last_needs_exact_total_evidence() {
         "unmatched_response_mirror"
     );
 }
+fn with_reasoning(mut v: Value, fields: &[&str], reasoning: u64) -> Value {
+    for f in fields {
+        let pointer = format!("/payload/{f}/reasoning_output_tokens");
+        *v.pointer_mut(&pointer).unwrap() = json!(reasoning);
+    }
+    v
+}
+#[test]
+fn impossible_reasoning_split_keeps_output_and_reports_gap() {
+    // A provider reported more reasoning than output; input+output and the
+    // total still agree, so the parent buckets are kept.
+    let bad = with_reasoning(
+        record("one", 100, 20),
+        &["usage", "turn_token_usage", "thread_token_usage"],
+        30,
+    );
+    let mirror = with_reasoning(
+        count(100, 20),
+        &["info/last_token_usage", "info/total_token_usage"],
+        30,
+    );
+    let p = parse(&[context(), bad.clone(), mirror, bad]).unwrap();
+    assert_eq!(total(&p), 120);
+    assert_eq!(p.records[0].tokens.output, 20);
+    assert_eq!(p.records[0].tokens.reasoning, 0);
+    assert_eq!(p.coverage.unclassified_usage_records, 1);
+    assert_eq!(p.coverage.mirrored_usage_records, 1);
+}
+#[test]
+fn dropped_cumulative_split_does_not_reject_later_reasoning() {
+    let mut first = with_reasoning(
+        record("one", 100, 20),
+        &["usage", "turn_token_usage", "thread_token_usage"],
+        30,
+    );
+    first["payload"]["usage"]["reasoning_output_tokens"] = json!(30);
+    let mut second = record("two", 10, 10);
+    second["payload"]["usage"]["reasoning_output_tokens"] = json!(4);
+    for f in ["turn_token_usage", "thread_token_usage"] {
+        second["payload"][f] = usage(110, 30);
+        second["payload"][f]["reasoning_output_tokens"] = json!(34);
+    }
+    let p = parse(&[context(), first, second]).unwrap();
+    assert_eq!(total(&p), 140);
+    assert_eq!(p.records[1].tokens.reasoning, 4);
+    assert_eq!(p.coverage.unclassified_usage_records, 1);
+}
+#[test]
+fn legacy_counters_keep_strict_reasoning_subset() {
+    let legacy = with_reasoning(
+        count(100, 20),
+        &["info/last_token_usage", "info/total_token_usage"],
+        30,
+    );
+    assert_eq!(parse(&[legacy]).unwrap_err().0, "invalid_reasoning_subset");
+}
 #[test]
 fn record_at_eof_does_not_need_mirror() {
     let p = parse(&[context(), record("one", 10, 2)]).unwrap();

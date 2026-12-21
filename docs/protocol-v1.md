@@ -1,6 +1,6 @@
 # 采集配置与快照 v1
 
-当前解析器为 `r27`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
+当前解析器为 `r28`。单机配置与快照的可执行结构见 [protocol.rs](../src/protocol.rs)，多机报告见 [Fleet 指南](fleet.md)。配置使用 JSON，拒绝未知键。
 
 | 命令 | 行为 |
 |---|---|
