@@ -300,3 +300,44 @@ fn offline_harness_activity_survives_cache_without_content() {
         }
     }
 }
+
+#[test]
+fn gateway_namespace_round_trips_through_config_snapshot_and_report() {
+    let temp = setup();
+    let dir = temp.path();
+    let config = dir.join("config.json");
+    let mut cfg: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    cfg["model_name_policy"] = json!({"mode":"passthrough","strip_prefixes":["openrouter-free/"]});
+    fs::write(&config, cfg.to_string()).unwrap();
+    let log = dir.join("source/a.jsonl");
+    let mut event: Value = serde_json::from_slice(&fs::read(&log).unwrap()).unwrap();
+    event["payload"]["model"] = json!("openrouter-free/cohere/north-mini-code:free");
+    fs::write(log, format!("{event}\n")).unwrap();
+
+    let identity = run(dir, &["config-id", "--config", "config.json"]);
+    assert!(identity.status.success());
+    let identity: Value = serde_json::from_slice(&identity.stdout).unwrap();
+    let result = run(
+        dir,
+        &[
+            "collect",
+            "--config",
+            "config.json",
+            "--output",
+            "snapshot.json",
+        ],
+    );
+    assert!(result.status.success());
+    let snapshot: Value =
+        serde_json::from_slice(&fs::read(dir.join("snapshot.json")).unwrap()).unwrap();
+    assert_eq!(
+        snapshot["configuration_fingerprint"],
+        identity["configuration_fingerprint"]
+    );
+    let model = "cohere/north-mini-code:free";
+    assert_eq!(snapshot["rows"][0]["model"], model);
+    let report = run(dir, &["report", "--snapshot", "snapshot.json"]);
+    assert!(report.status.success());
+    let report: Value = serde_json::from_slice(&report.stdout).unwrap();
+    assert_eq!(report["by_model"][model]["total_tokens"], 110);
+}

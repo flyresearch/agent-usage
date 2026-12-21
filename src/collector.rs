@@ -191,10 +191,7 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
     if config.schema_version != 1 {
         return Err(Error("unsupported_config_version"));
     }
-    if !label(&config.host_id)
-        || config.sources.is_empty()
-        || config.model_aliases.values().any(|s| !label(s))
-    {
+    if !label(&config.host_id) || config.sources.is_empty() {
         return Err(Error("invalid_config"));
     }
     let mut ids = BTreeSet::new();
@@ -576,10 +573,7 @@ fn collect_inner(
                     config.sources[i].adapter.as_str(),
                     "codex-jsonl" | "openclaw-codex-jsonl"
                 ))
-                || !resolver.permits(&record.model)
-                || (record.model != "unknown"
-                    && !resolver.aliases.values().any(|v| v == &record.model)
-                    && record.model_key != hash(record.model.as_bytes()))
+                || !resolver.valid_projection(&record.model, &record.model_key)
             {
                 return Err(Error("invalid_cache_projection"));
             }

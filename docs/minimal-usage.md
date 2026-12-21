@@ -122,6 +122,19 @@ model_aliases 的键是本地来源中的模型名，值是允许导出的标签
 
 如需显式控制，可配置 `model_name_policy`：`mode` 支持 `passthrough`（`sources` 为空表示全部来源直出，或映射各 `source_id` 到 `[]`）或 `explicit`（仅允许 `model_aliases`）。r25 起旧 `pattern` 配置自动失效，无需逐个添加模型或来源。细节见 [自动模型名称设计](automatic-model-names-design.md)。
 
+若网关给模型加了一层固定命名空间，先将所有读取该配置的采集器升级至 r29 或以上，确认配置编辑器能保留新字段。以下是可合入本机配置的 Magpie 示例，已有 `passthrough.sources` 时保留原授权范围。
+
+```json
+{
+  "model_name_policy": {
+    "mode": "passthrough",
+    "strip_prefixes": ["codex/", "deepseek/", "openrouter-free/"]
+  }
+}
+```
+
+每个前缀作用于所有允许透传的来源。仅在同名前缀的所有模型都应合并时列入。先保留已有 `model_aliases`，核对重新采集后的报告，再删除与剥离结果相同的逐型号映射，保留例外及脱敏映射。带命名空间的结果如 `cohere/north-mini-code:free` 由剥离规则产生，不能写入别名值。使用 `explicit` 的主机继续逐个授权别名。
+
 日志里没有模型名的记录（如旧版 Kimi CLI 的 `StatusUpdate`）可以用 `model_fallbacks` 按日期指定模型，键为来源 ID（规则来源写配置 ID，覆盖其展开出的全部来源）：
 
 ```json
@@ -133,7 +146,7 @@ model_aliases 的键是本地来源中的模型名，值是允许导出的标签
 
 `from` 含当天、`until` 不含当天，日期按快照的统计日（UTC+8），省略表示不设边界；各段须按时间顺序排列且不重叠，模型名的规则与别名值相同。它只补缺失或不合规的模型名，不覆盖日志里记录的模型；没有日期的记录仍为 `unknown`。被补上的记录不再计入 `unknown_model_records`，所以只在有依据时使用，并在运维记录里写明依据。需要 0.2.7 及以上的采集器。
 
-这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。原始模型 ID 与定价目录精确匹配，未定价的模型仍保留名称。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
+这些值也直接用于 UI 模型名称。日常使用应为已核对的模型配置可读名称；不要把验证阶段的 `model-哈希` 匿名标签当作最终显示名称。快照中的模型 ID 与定价目录精确匹配，未定价的模型仍保留名称。修改来源或模型策略后重新采集即可。Fleet 的 host 对象不接受 `configuration_fingerprint`。单机快照保留生成它的配置指纹。agy 的 #21 显示名始终需要显式别名。
 
 ## 使用
 

@@ -27,6 +27,7 @@ fn cfg(a: &std::path::Path, b: &std::path::Path) -> Config {
         ],
         model_aliases: BTreeMap::new(),
         model_name_policy: Some(ModelNamePolicy {
+            strip_prefixes: vec![],
             mode: "passthrough".into(),
             sources: BTreeMap::from([("a".into(), vec![])]),
         }),
@@ -160,6 +161,7 @@ fn default_passthrough_and_explicit_mode_work() {
     );
 
     c.model_name_policy = Some(ModelNamePolicy {
+        strip_prefixes: vec![],
         mode: "explicit".into(),
         sources: BTreeMap::new(),
     });
@@ -171,6 +173,7 @@ fn default_passthrough_and_explicit_mode_work() {
         .any(|r| r.source_id == "a" && r.model == "unknown"));
 
     c.model_name_policy = Some(ModelNamePolicy {
+        strip_prefixes: vec![],
         mode: "passthrough".into(),
         sources: BTreeMap::from([("a".into(), Vec::new())]),
     });
@@ -265,5 +268,142 @@ fn retired_pattern_is_ignored_for_all_sources_and_never_saved_again() {
     assert_eq!(
         collect(&migrated, Some(&cache)).unwrap().rows[1].model,
         "display"
+    );
+}
+
+#[test]
+fn provider_prefixes_are_opt_in_scoped_and_single_pass() {
+    let mut config = cfg("a".as_ref(), "b".as_ref());
+    assert_eq!(config.resolver("a").get("codex/new"), Some("codex/new"));
+    config.model_name_policy.as_mut().unwrap().strip_prefixes = vec![
+        "codex/".into(),
+        "deepseek/".into(),
+        "openrouter-free/".into(),
+    ];
+    config
+        .model_aliases
+        .insert("codex/private".into(), "override".into());
+    config
+        .model_aliases
+        .insert("private".into(), "redacted".into());
+    config.validate_policy().unwrap();
+    let resolver = config.resolver("a");
+    for (raw, expected) in [
+        ("codex/private", "override"),
+        ("deepseek/private", "redacted"),
+        ("deepseek/deepseek-flash", "deepseek-flash"),
+        (
+            "openrouter-free/cohere/north-mini-code:free",
+            "cohere/north-mini-code:free",
+        ),
+        ("codex/deepseek/flash", "deepseek/flash"),
+    ] {
+        assert_eq!(resolver.get(raw), Some(expected));
+    }
+    for raw in [
+        "openrouter/free",
+        "nvidia/nemotron-3-super-120b-a12b:free",
+        "Codex/new",
+        "codex-extra/new",
+        "other/codex/new",
+    ] {
+        assert_eq!(resolver.get(raw), Some(raw));
+    }
+    for raw in [
+        "codex/",
+        "codex//new",
+        "codex/../new",
+        "codex/unknown",
+        "codex/invalid name",
+        &format!("codex/{}", "x".repeat(187)),
+    ] {
+        assert_eq!(resolver.get(raw), None);
+    }
+    assert_eq!(config.resolver("b").get("codex/new"), None);
+    assert_eq!(config.resolver("b").get("deepseek/private"), None);
+    assert_eq!(config.resolver("b").get("codex/private"), Some("override"));
+}
+
+#[test]
+fn invalid_prefix_policies_fail_closed() {
+    let mut config = cfg("a".as_ref(), "b".as_ref());
+    for prefixes in [
+        vec![""],
+        vec!["/"],
+        vec!["codex"],
+        vec!["../"],
+        vec!["a/b/"],
+        vec!["foo:bar/"],
+        vec!["bad name/"],
+        vec!["a/", "a/"],
+    ] {
+        config.model_name_policy.as_mut().unwrap().strip_prefixes =
+            prefixes.into_iter().map(String::from).collect();
+        assert_eq!(config.validate_policy().unwrap_err().0, "invalid_config");
+    }
+    config.model_name_policy = Some(
+        serde_json::from_value(json!({
+            "mode":"explicit", "strip_prefixes":["codex/"]
+        }))
+        .unwrap(),
+    );
+    assert_eq!(config.validate_policy().unwrap_err().0, "invalid_config");
+    config.model_name_policy = None;
+    config
+        .model_aliases
+        .insert("raw".into(), "vendor/model".into());
+    assert_eq!(config.validate_policy().unwrap_err().0, "invalid_config");
+}
+
+#[test]
+fn prefix_changes_invalidate_cache_and_merge_report_across_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    fs::write(a.join("one.jsonl"), fixture("codex/gpt-6.3-astra")).unwrap();
+    fs::write(b.join("two.jsonl"), fixture("gpt-6.3-astra")).unwrap();
+    fs::write(b.join("three.jsonl"), fixture("codex/gpt-6.3-astra")).unwrap();
+    let cache = dir.path().join("cache");
+    let mut config = cfg(&a, &b);
+    let policy = config.model_name_policy.as_mut().unwrap();
+    policy.sources.clear();
+    let before = collect(&config, Some(&cache)).unwrap();
+    assert_eq!(before.rows.len(), 3);
+    config
+        .model_name_policy
+        .as_mut()
+        .unwrap()
+        .strip_prefixes
+        .push("codex/".into());
+    for hits in [0, 3] {
+        let snap = collect(&config, Some(&cache)).unwrap();
+        assert_ne!(
+            snap.configuration_fingerprint,
+            before.configuration_fingerprint
+        );
+        assert_eq!(snap.sources.iter().map(|s| s.cache_hits).sum::<u64>(), hits);
+        assert_eq!(snap.totals, before.totals);
+        assert_eq!(snap.rows.len(), 2);
+        assert!(snap.rows.iter().all(|r| r.model == "gpt-6.3-astra"));
+        let report = output::summary(&snap).unwrap();
+        assert_eq!(report["by_model"]["gpt-6.3-astra"]["total_tokens"], 330);
+        assert!(!serde_json::to_string(&snap).unwrap().contains("codex/"));
+    }
+    let bytes = fs::read(&cache).unwrap();
+    let mut value: Value = serde_json::from_slice(&bytes).unwrap();
+    let record = value["files"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .map(|file| &mut file["parsed"]["records"][0])
+        .find(|r| r["model_key"] == hash(b"codex/gpt-6.3-astra"))
+        .unwrap();
+    record["model"] = json!("unrelated");
+    fs::write(&cache, serde_json::to_vec(&value).unwrap()).unwrap();
+    assert_eq!(
+        collect(&config, Some(&cache)).unwrap_err().0,
+        "invalid_cache_projection"
     );
 }

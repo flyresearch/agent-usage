@@ -4,7 +4,7 @@
 
 Read explicitly configured JSON, JSONL or CSV directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-The experimental CLI 0.2.7 uses parser `r28`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI 0.2.7 uses parser `r29`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
@@ -56,7 +56,9 @@ path](docs/operations.md#shared-caches) during upgrades to prevent repeated cold
 
 By default, model IDs including provider namespaces and version tags may appear in snapshots. Upgrade older readers before switching collectors. Use
 [`model_name_policy`](docs/automatic-model-names-design.md) with mode `explicit`
-for an alias-only allowlist. agy display names always require explicit aliases.
+for an alias-only allowlist. In passthrough mode, optional
+`model_name_policy.strip_prefixes` removes one configured gateway namespace
+across eligible sources before grouping. agy display names always require explicit aliases.
 
 ## Development
 

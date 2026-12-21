@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "r28";
+pub const PARSER_VERSION: &str = "r29";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -91,6 +91,8 @@ pub struct ModelNamePolicy {
         deserialize_with = "unique_sources"
     )]
     pub sources: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strip_prefixes: Vec<String>,
 }
 impl ModelNamePolicy {
     fn retired(&self) -> bool {
@@ -124,6 +126,9 @@ fn unique_sources<'de, D: serde::Deserializer<'de>>(
 }
 impl Config {
     pub fn validate_policy(&self) -> Result<()> {
+        if self.model_aliases.values().any(|s| !label(s)) {
+            return Err(Error("invalid_config"));
+        }
         for (id, ranges) in &self.model_fallbacks {
             if !self.sources.iter().any(|s| &s.id == id) || ranges.is_empty() {
                 return Err(Error("invalid_config"));
@@ -153,13 +158,23 @@ impl Config {
         if let Some(p) = self.model_name_policy.as_ref().filter(|p| !p.retired()) {
             match p.mode.as_str() {
                 "explicit" => {
-                    if !p.sources.is_empty() {
+                    if !p.sources.is_empty() || !p.strip_prefixes.is_empty() {
                         return Err(Error("invalid_config"));
                     }
                 }
                 "passthrough" => {
-                    if p.sources.len() > 64 {
+                    if p.sources.len() > 64 || p.strip_prefixes.len() > 64 {
                         return Err(Error("invalid_config"));
+                    }
+                    // Validate the whole namespace with a minimal model suffix.
+                    for (i, prefix) in p.strip_prefixes.iter().enumerate() {
+                        let provider = prefix.strip_suffix('/').ok_or(Error("invalid_config"))?;
+                        if provider.contains(['/', ':'])
+                            || !model_id(&format!("{prefix}x"))
+                            || p.strip_prefixes[..i].contains(prefix)
+                        {
+                            return Err(Error("invalid_config"));
+                        }
                     }
                     for (id, values) in &p.sources {
                         if !self.sources.iter().any(|s| &s.id == id) || !values.is_empty() {
@@ -173,12 +188,13 @@ impl Config {
         Ok(())
     }
     pub fn resolver<'a>(&'a self, source: &str) -> ModelResolver<'a> {
-        let passthrough = no_model_policy(&self.model_name_policy)
-            || self.model_name_policy.as_ref().is_some_and(|p| {
-                p.mode == "passthrough" && (p.sources.is_empty() || p.sources.contains_key(source))
-            });
+        let policy = self.model_name_policy.as_ref().filter(|p| !p.retired());
+        let passthrough = policy.is_none_or(|p| {
+            p.mode == "passthrough" && (p.sources.is_empty() || p.sources.contains_key(source))
+        });
         ModelResolver {
             aliases: &self.model_aliases,
+            strip_prefixes: policy.map_or(&[], |p| p.strip_prefixes.as_slice()),
             passthrough,
             fallbacks: self.model_fallbacks.get(source).map_or(&[], Vec::as_slice),
         }
@@ -187,6 +203,7 @@ impl Config {
 pub struct ModelResolver<'a> {
     pub aliases: &'a BTreeMap<String, String>,
     pub passthrough: bool,
+    strip_prefixes: &'a [String],
     pub fallbacks: &'a [ModelFallback],
 }
 impl<'a> ModelResolver<'a> {
@@ -194,6 +211,7 @@ impl<'a> ModelResolver<'a> {
         Self {
             aliases,
             passthrough: true,
+            strip_prefixes: &[],
             fallbacks: &[],
         }
     }
@@ -210,10 +228,40 @@ impl ModelResolver<'_> {
         self.passthrough && s != "unknown" && model_id(s)
     }
     pub fn get<'a>(&'a self, raw: &'a str) -> Option<&'a str> {
-        self.aliases
-            .get(raw)
-            .map(String::as_str)
-            .or_else(|| self.automatic(raw).then_some(raw))
+        if let Some(alias) = self.aliases.get(raw) {
+            return Some(alias);
+        }
+        if !self.automatic(raw) {
+            return None;
+        }
+        for prefix in self.strip_prefixes {
+            if let Some(name) = raw.strip_prefix(prefix) {
+                // Honor redactions on the unwrapped ID without recursively stripping.
+                if !self.automatic(name) {
+                    return None;
+                }
+                return Some(self.aliases.get(name).map_or(name, String::as_str));
+            }
+        }
+        Some(raw)
+    }
+
+    // Replay checks need the original ID hash. Reconstruct possible raw IDs
+    // without storing a second (potentially private) name in the cache.
+    pub(crate) fn valid_projection(&self, name: &str, key: &str) -> bool {
+        if name == "unknown" || self.aliases.values().any(|v| v == name) {
+            return true;
+        }
+        if key == hash(name.as_bytes()) {
+            return self.get(name) == Some(name);
+        }
+        if !self.automatic(name) {
+            return false;
+        }
+        self.strip_prefixes.iter().any(|prefix| {
+            let raw = format!("{prefix}{name}");
+            key == hash(raw.as_bytes()) && self.get(&raw) == Some(name)
+        })
     }
     pub fn permits(&self, name: &str) -> bool {
         name == "unknown"

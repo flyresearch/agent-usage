@@ -829,7 +829,7 @@ fn cross_file_model_evidence_survives_cache_and_file_order() {
         fs::create_dir(&root).unwrap();
         let missing = record("one", 10, 2);
         let mut direct = missing.clone();
-        direct["payload"]["model"] = json!("own-model");
+        direct["payload"]["model"] = json!("gateway/own-model");
         let (a, b) = if reverse {
             (&direct, &missing)
         } else {
@@ -843,7 +843,11 @@ fn cross_file_model_evidence_survives_cache_and_file_order() {
             schema_version: 1,
             host_id: "fixture".into(),
             model_aliases: BTreeMap::new(),
-            model_name_policy: None,
+            model_name_policy: Some(ModelNamePolicy {
+                mode: "passthrough".into(),
+                sources: BTreeMap::new(),
+                strip_prefixes: vec!["gateway/".into()],
+            }),
             sources: vec![Source {
                 id: "codex".into(),
                 adapter: "codex-jsonl".into(),
@@ -858,7 +862,8 @@ fn cross_file_model_evidence_survives_cache_and_file_order() {
             assert_eq!(s.rows[0].model, "own-model");
             assert_eq!(s.sources[0].coverage.unknown_model_records, 0);
         }
-        direct["payload"]["model"] = json!("other");
+        // Even when both names resolve identically, the replay evidence differs.
+        direct["payload"]["model"] = json!("own-model");
         fs::write(root.join("c.jsonl"), format!("{direct}\n")).unwrap();
         assert_eq!(
             collect(&cfg, Some(&cache)).unwrap_err().0,
