@@ -4,13 +4,20 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.2.7 is experimental; source parser version r29, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
+Package 0.2.7 is experimental; source parser version r30, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the [r25 deployment checks](minimal-validation.md#r25-fleet-validation). A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
 Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Legacy `pattern` filters are ignored. Parser r29 adds opt-in `model_name_policy.strip_prefixes` for passthrough sources, preserving raw model hashes for replay checks. Upgrade every reader of the config before adding the field. Choose `explicit` only for an alias-only allowlist. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
+
+## Parser r30
+
+Codex response replay checks precede dated fallback attribution. An alias to
+`unknown` redacts the model and counts toward unknown coverage even if a fallback
+applies that day. Cached aliases are checked against the original model digest.
+The first collection rebuilds r29 caches. Snapshot schema v1 remains compatible.
 
 ## Collector 0.2.7
 

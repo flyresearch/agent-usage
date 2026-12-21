@@ -305,6 +305,28 @@ pub fn collect_detailed(
 ) -> std::result::Result<Snapshot, CollectionFailure> {
     CollectionPlan::new(config)?.collect(cache_path)
 }
+fn apply_fallback(
+    record: &mut Record,
+    resolver: &ModelResolver<'_>,
+    projections: &ModelProjections<'_>,
+    coverage: &mut Coverage,
+) -> Result<()> {
+    if record.model != "unknown" || resolver.fallbacks.is_empty() {
+        return Ok(());
+    }
+    if projections.alias(resolver, &record.model_key) == Some("unknown") {
+        return Ok(()); // Explicit redaction takes precedence over a dated label.
+    }
+    if let Some(label) = record.day.as_deref().and_then(|day| resolver.fallback(day)) {
+        record.model = label.into();
+        coverage.unknown_model_records = coverage
+            .unknown_model_records
+            .checked_sub(1)
+            .ok_or(Error("invalid_cache_projection"))?;
+    }
+    Ok(())
+}
+
 fn collect_inner(
     config: &Config,
     cache_path: Option<&Path>,
@@ -454,6 +476,7 @@ fn collect_inner(
     let mut codex_modes: BTreeMap<(usize, String), bool> = BTreeMap::new();
     let mut claude_identities: Vec<BTreeMap<String, bool>> =
         vec![BTreeMap::new(); config.sources.len()];
+    let mut projections = ModelProjections::new(config);
     for (database, i, path) in paths {
         *active_source = Some(config.sources[i].id.clone());
         let resolver = config.resolver(&config.sources[i].id);
@@ -573,7 +596,7 @@ fn collect_inner(
                     config.sources[i].adapter.as_str(),
                     "codex-jsonl" | "openclaw-codex-jsonl"
                 ))
-                || !resolver.valid_projection(&record.model, &record.model_key)
+                || !projections.valid(&resolver, &record.model, &record.model_key)
             {
                 return Err(Error("invalid_cache_projection"));
             }
@@ -620,16 +643,15 @@ fn collect_inner(
         add_coverage(&mut status.coverage, &parsed.coverage)?;
         for original in &parsed.records {
             let mut attributed = original.clone();
-            if attributed.model == "unknown" {
-                if let Some(model) = attributed.day.as_deref().and_then(|d| resolver.fallback(d)) {
-                    attributed.model = model.into();
-                    attributed.model_key = hash(model.as_bytes());
-                    status.coverage.unknown_model_records = status
-                        .coverage
-                        .unknown_model_records
-                        .checked_sub(1)
-                        .ok_or(Error("invalid_cache_projection"))?;
-                }
+            // Non-response adapters count coverage per observation. Codex response
+            // coverage is reconciled across files before applying a dated label.
+            if parsed.coverage.response_usage_records == 0 {
+                apply_fallback(
+                    &mut attributed,
+                    &resolver,
+                    &projections,
+                    &mut status.coverage,
+                )?;
             }
             if config.sources[i].adapter == "openclaw-codex-jsonl" {
                 attributed.backend = Some("codex".into());
@@ -779,7 +801,7 @@ fn collect_inner(
     let mut grouped: BTreeMap<GroupKey, (Tokens, Option<UsageInterval>, MessageCount)> =
         BTreeMap::new();
     let mut totals = Tokens::default();
-    for ((i, _), r) in records {
+    for ((i, _), mut r) in records {
         if !matches!(
             config.sources[i].adapter.as_str(),
             "hermes-sqlite" | "grok-jsonl"
@@ -789,6 +811,10 @@ fn collect_inner(
             return Err(Error("invalid_cache_projection"));
         }
         *active_source = Some(config.sources[i].id.clone());
+        if statuses[i].coverage.response_usage_records > 0 && r.model == "unknown" {
+            let resolver = config.resolver(&config.sources[i].id);
+            apply_fallback(&mut r, &resolver, &projections, &mut statuses[i].coverage)?;
+        }
         if r.claude_usage_stage == 1 {
             statuses[i].coverage.unclassified_usage_records += 1;
             continue;

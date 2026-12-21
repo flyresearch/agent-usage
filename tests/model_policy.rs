@@ -407,3 +407,105 @@ fn prefix_changes_invalidate_cache_and_merge_report_across_sources() {
         "invalid_cache_projection"
     );
 }
+
+#[test]
+fn unknown_alias_counts_as_redacted_even_with_dated_fallback() {
+    let t = tempfile::tempdir().unwrap();
+    let logs = t.path().join("logs");
+    fs::create_dir(&logs).unwrap();
+    for (i, name) in ["x", "gateway/x", "gateway/other", "gateway/unknown"]
+        .iter()
+        .enumerate()
+    {
+        fs::write(logs.join(format!("{i}.jsonl")), fixture(name)).unwrap();
+    }
+    let mut config: Config = serde_json::from_value(json!({
+        "schema_version":1,"host_id":"fixture",
+        "sources":[{"id":"a","adapter":"codex-jsonl","paths":[logs]}],
+        "model_name_policy":{"mode":"passthrough","strip_prefixes":["gateway/"]},
+        "model_aliases":{"x":"unknown","gateway/other":"unknown","other":"public"}
+    }))
+    .unwrap();
+    let cache = t.path().join("cache");
+    for fallback in [false, true] {
+        if fallback {
+            config.model_fallbacks =
+                serde_json::from_value(json!({"a":[{"model":"dated"}]})).unwrap();
+        }
+        for hits in [0, 4] {
+            let snap = collect(&config, Some(&cache)).unwrap();
+            let unknown = if fallback { 3 } else { 4 };
+            assert_eq!(snap.sources[0].cache_hits, hits);
+            assert_eq!(snap.sources[0].coverage.unknown_model_records, unknown);
+            assert!(!snap.coverage_complete);
+            let report = output::summary(&snap).unwrap();
+            assert_eq!(report["by_model"]["unknown"]["total_tokens"], 110 * unknown);
+            if fallback {
+                assert_eq!(report["by_model"]["dated"]["total_tokens"], 110);
+            }
+        }
+    }
+}
+
+#[test]
+fn cache_alias_requires_the_matching_raw_key_and_source_policy() {
+    let t = tempfile::tempdir().unwrap();
+    let a = t.path().join("a");
+    let b = t.path().join("b");
+    fs::create_dir(&a).unwrap();
+    fs::create_dir(&b).unwrap();
+    let mut config = cfg(&a, &b);
+    config.model_name_policy.as_mut().unwrap().strip_prefixes = vec!["gateway/".into()];
+    config.model_aliases = serde_json::from_value(
+        json!({"x":"mapped","other":"second","gateway/y":"direct","y":"mapped"}),
+    )
+    .unwrap();
+    for (i, raw) in ["x", "gateway/x", "gateway/y", "mapped", "gateway/mapped"]
+        .iter()
+        .enumerate()
+    {
+        fs::write(a.join(format!("{i}.jsonl")), fixture(raw)).unwrap();
+    }
+    fs::write(b.join("b.jsonl"), fixture("gateway/x")).unwrap();
+    let cache = t.path().join("cache");
+    for hits in [0, 6] {
+        let snapshot = collect(&config, Some(&cache)).unwrap();
+        assert_eq!(
+            snapshot.sources.iter().map(|s| s.cache_hits).sum::<u64>(),
+            hits
+        );
+        assert!(snapshot
+            .rows
+            .iter()
+            .any(|r| r.source_id == "b" && r.model == "unknown"));
+    }
+    let original: Value = serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+    let mut bad_key = original.clone();
+    let record = bad_key["files"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+        .map(|file| &mut file["parsed"]["records"][0])
+        .find(|r| r["model"] == "direct")
+        .unwrap();
+    record["model_key"] = json!(hash(b"other"));
+    fs::write(&cache, serde_json::to_vec(&bad_key).unwrap()).unwrap();
+    assert_eq!(
+        collect(&config, Some(&cache)).unwrap_err().0,
+        "invalid_cache_projection"
+    );
+    for (file, entry) in original["files"].as_object().unwrap() {
+        let mut bad = original.clone();
+        let name = &entry["parsed"]["records"][0]["model"];
+        bad["files"][file]["parsed"]["records"][0]["model"] = if name == "mapped" {
+            json!("second")
+        } else {
+            json!("mapped")
+        };
+        fs::write(&cache, serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert_eq!(
+            collect(&config, Some(&cache)).unwrap_err().0,
+            "invalid_cache_projection"
+        );
+    }
+}

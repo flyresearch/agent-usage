@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-pub const PARSER_VERSION: &str = "r29";
+pub const PARSER_VERSION: &str = "r30";
 pub type Result<T> = std::result::Result<T, Error>;
 
 // Static error codes only: never expose a serde/io error or source text.
@@ -228,6 +228,10 @@ impl ModelResolver<'_> {
         self.passthrough && s != "unknown" && model_id(s)
     }
     pub fn get<'a>(&'a self, raw: &'a str) -> Option<&'a str> {
+        self.resolve(raw).filter(|name| *name != "unknown")
+    }
+
+    fn resolve<'a>(&'a self, raw: &'a str) -> Option<&'a str> {
         if let Some(alias) = self.aliases.get(raw) {
             return Some(alias);
         }
@@ -246,23 +250,6 @@ impl ModelResolver<'_> {
         Some(raw)
     }
 
-    // Replay checks need the original ID hash. Reconstruct possible raw IDs
-    // without storing a second (potentially private) name in the cache.
-    pub(crate) fn valid_projection(&self, name: &str, key: &str) -> bool {
-        if name == "unknown" || self.aliases.values().any(|v| v == name) {
-            return true;
-        }
-        if key == hash(name.as_bytes()) {
-            return self.get(name) == Some(name);
-        }
-        if !self.automatic(name) {
-            return false;
-        }
-        self.strip_prefixes.iter().any(|prefix| {
-            let raw = format!("{prefix}{name}");
-            key == hash(raw.as_bytes()) && self.get(&raw) == Some(name)
-        })
-    }
     pub fn permits(&self, name: &str) -> bool {
         name == "unknown"
             || self.aliases.values().any(|v| v == name)
@@ -270,6 +257,81 @@ impl ModelResolver<'_> {
             || self.automatic(name)
     }
 }
+/// One collection shares the alias table and prefix list. Only passthrough
+/// sources may use the wrapped aliases and verified automatic projections.
+#[derive(Default)]
+pub(crate) struct ModelProjections<'a> {
+    exact: BTreeMap<String, &'a str>,
+    wrapped: BTreeMap<String, &'a str>,
+    automatic: BTreeMap<String, String>,
+}
+
+impl<'a> ModelProjections<'a> {
+    pub fn new(config: &'a Config) -> Self {
+        let mut index = Self::default();
+        let policy = config
+            .model_name_policy
+            .as_ref()
+            .filter(|p| p.mode == "passthrough");
+        for (raw, label) in &config.model_aliases {
+            index.exact.insert(hash(raw.as_bytes()), label);
+            if let Some(policy) = policy.filter(|_| raw != "unknown" && model_id(raw)) {
+                for prefix in &policy.strip_prefixes {
+                    let wrapped = format!("{prefix}{raw}");
+                    if model_id(&wrapped) {
+                        index.wrapped.insert(hash(wrapped.as_bytes()), label);
+                    }
+                }
+            }
+        }
+        index
+    }
+
+    pub fn alias(&self, resolver: &ModelResolver<'_>, key: &str) -> Option<&'a str> {
+        self.exact
+            .get(key)
+            .or_else(|| {
+                if resolver.passthrough {
+                    self.wrapped.get(key)
+                } else {
+                    None
+                }
+            })
+            .copied()
+    }
+
+    pub fn valid(&mut self, resolver: &ModelResolver<'_>, name: &str, key: &str) -> bool {
+        if let Some(alias) = self.alias(resolver, key) {
+            // An absent model and an empty model share the empty-string digest.
+            return name == alias || (name == "unknown" && key == hash(b""));
+        }
+        if name == "unknown" {
+            return true;
+        }
+        if !resolver.passthrough {
+            return false;
+        }
+        if let Some(verified) = self.automatic.get(key) {
+            return verified == name;
+        }
+        if !resolver.automatic(name) {
+            return false;
+        }
+        let valid = if key == hash(name.as_bytes()) {
+            resolver.get(name) == Some(name)
+        } else {
+            resolver.strip_prefixes.iter().any(|prefix| {
+                let raw = format!("{prefix}{name}");
+                key == hash(raw.as_bytes()) && resolver.get(&raw) == Some(name)
+            })
+        };
+        if valid {
+            self.automatic.insert(key.to_owned(), name.to_owned());
+        }
+        valid
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Source {

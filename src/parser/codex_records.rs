@@ -30,20 +30,19 @@ pub(super) struct ResponseUsage {
 }
 fn attribute(r: &mut Record, raw: Option<&str>, aliases: &ModelResolver<'_>, cov: &mut Coverage) {
     let was_unknown = r.model == "unknown";
+    r.model_key = hash(raw.unwrap_or("").as_bytes());
     match raw.and_then(|m| aliases.get(m)) {
         Some(label) => {
             if was_unknown {
                 cov.unknown_model_records = cov.unknown_model_records.saturating_sub(1);
             }
             r.model = label.to_owned();
-            r.model_key = hash(raw.unwrap_or("").as_bytes());
         }
         None => {
             if !was_unknown {
                 cov.unknown_model_records += 1;
             }
             r.model = "unknown".into();
-            r.model_key = hash(b"");
         }
     }
 }
@@ -195,7 +194,6 @@ impl ResponseUsage {
                     return Err(Error("conflicting_response_replay"));
                 }
                 attribute(previous, Some(raw), context.aliases, cov);
-                previous.model_key = model_key;
                 previous.codex_response_model = true;
             }
             if previous.event_time != string_event_second(&v["timestamp"]) {

@@ -871,3 +871,78 @@ fn cross_file_model_evidence_survives_cache_and_file_order() {
         );
     }
 }
+
+#[test]
+fn fallback_preserves_raw_response_evidence_and_redaction() {
+    for reverse in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        fs::create_dir(&logs).unwrap();
+        let cache = dir.path().join("cache");
+        let cfg: Config = serde_json::from_value(json!({
+            "schema_version":1, "host_id":"fixture",
+            "sources":[{"id":"source","adapter":"codex-jsonl","paths":[logs]}],
+            "model_name_policy":{"mode":"passthrough","strip_prefixes":["a/","b/"]},
+            "model_aliases":{"x":"unknown"},
+            "model_fallbacks":{"source":[{"model":"dated"}]}
+        }))
+        .unwrap();
+        let mut first = record("one", 10, 2);
+        first["payload"]["model"] = json!("a/unknown");
+        let mut second = first.clone();
+        second["payload"]["model"] = json!("b/unknown");
+        let (a, b) = if reverse {
+            (&second, &first)
+        } else {
+            (&first, &second)
+        };
+        let fa = logs.join("a.jsonl");
+        let fb = logs.join("b.jsonl");
+        fs::write(&fa, format!("{a}\n{b}\n")).unwrap();
+        assert_eq!(
+            collect(&cfg, None).unwrap_err().0,
+            "conflicting_response_replay"
+        );
+        fs::write(&fa, format!("{a}\n")).unwrap();
+        let one = collect(&cfg, Some(&cache)).unwrap();
+        assert_eq!(one.rows[0].model, "dated");
+        fs::write(&fb, format!("{b}\n")).unwrap();
+        for path in [None, Some(cache.as_path())] {
+            assert_eq!(
+                collect(&cfg, path).unwrap_err().0,
+                "conflicting_response_replay"
+            );
+        }
+
+        let missing = record("one", 10, 2);
+        // Two copies without a model consume one fallback after reconciliation.
+        fs::write(&fa, format!("{missing}\n")).unwrap();
+        fs::write(&fb, format!("{missing}\n")).unwrap();
+        let dated = collect(&cfg, None).unwrap();
+        assert_eq!(dated.rows[0].model, "dated");
+        assert_eq!(dated.sources[0].coverage.unknown_model_records, 0);
+        assert_eq!(dated.totals.total().unwrap(), 12);
+
+        let mut hidden = missing.clone();
+        hidden["payload"]["model"] = json!("a/x");
+        let (a, b) = if reverse {
+            (&hidden, &missing)
+        } else {
+            (&missing, &hidden)
+        };
+        fs::write(&fa, format!("{a}\n")).unwrap();
+        fs::write(&fb, format!("{b}\n")).unwrap();
+        for hits in [0, 2] {
+            let snapshot = collect(&cfg, Some(&cache)).unwrap();
+            assert_eq!(snapshot.sources[0].cache_hits, hits);
+            assert_eq!(snapshot.rows[0].model, "unknown");
+            assert_eq!(snapshot.sources[0].coverage.unknown_model_records, 1);
+            assert_eq!(snapshot.totals.total().unwrap(), 12);
+        }
+        fs::write(&fa, format!("{a}\n{b}\n")).unwrap();
+        fs::remove_file(&fb).unwrap();
+        let snapshot = collect(&cfg, None).unwrap();
+        assert_eq!(snapshot.rows[0].model, "unknown");
+        assert_eq!(snapshot.sources[0].coverage.unknown_model_records, 1);
+    }
+}
