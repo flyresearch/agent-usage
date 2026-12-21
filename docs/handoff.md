@@ -4,7 +4,7 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.2.1 is experimental; source parser version r26, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths or automatic Pi, OpenCode, Kimi and codex-magpie discovery.
+Package 0.2.2 is experimental; source parser version r26, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the [r25 deployment checks](minimal-validation.md#r25-fleet-validation). A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
@@ -12,14 +12,20 @@ Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Leg
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
 
-## Collector 0.2.1
+## Collector 0.2.2
 
-Adds opt-in `codex-magpie-auto`. Each collection resolves the codex-magpie
-`CODEX_HOME` sessions root under the user's data directory and reads it with
-unchanged `codex-jsonl` accounting, so parser, cache rules and snapshot schema
-stay at r26/v1. Older collectors reject the adapter with `unsupported_adapter`;
-upgrade a host's collector before switching its config. See
-[setup](minimal-usage.md#自动发现-piopencodekimi-和-codex-magpie).
+Replaces the 0.2.1 `codex-magpie-auto` special case with directory rules.
+Opt-in `codex-auto` and `claude-auto` sources walk HOME, override directories
+and configured roots on each collection, recognise session roots by layout
+(Codex `sessions/YYYY/MM/DD/rollout-*`, Claude `<.claude*>/projects/*/*.jsonl`)
+and expand into one `codex-jsonl` / `claude-jsonl` source per root with a
+path-free derived ID. Roots already listed by a manual source stay with it.
+Parser, cache rules and snapshot schema stay at r26/v1. `codex-magpie-auto` is
+removed and now returns `unsupported_adapter`; use `codex-auto` instead. Older
+collectors reject the new adapters, so upgrade a host's collector before
+switching its config. See
+[setup](minimal-usage.md#按目录规则自动发现-codex-和-claude-code) and the
+[validation record](minimal-validation.md#directory-rule-discovery).
 
 ## Collector 0.2.0
 

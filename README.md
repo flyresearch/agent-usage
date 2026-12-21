@@ -4,7 +4,7 @@
 
 Read explicitly configured JSON, JSONL or CSV directories or supported SQLite sources on the source machine, normalize token usage, and export versioned JSON snapshots. Summaries group known usage by agent and model; snapshots also retain daily/hourly buckets and known main/subagent roles. Collection does not access login credentials, refresh tokens, contact model providers, or upload session contents.
 
-The experimental CLI 0.2.1 uses parser `r26`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
+The experimental CLI 0.2.2 uses parser `r26`, snapshot schema 1 and fleet store schema 3. Earlier versions have been exercised on macOS arm64/x86_64, Linux aarch64, and Windows x86_64 GNU. A separate native macOS UI is being qualified. Historical coverage remains incomplete. It reports **known usage**, not an authoritative billing statement.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ cargo build --release --locked
 
 `--version` prints the collector and parser versions as JSON without reading any configuration or usage sources.
 
-Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Use explicit absolute paths, or select [automatic Pi, OpenCode, Kimi and codex-magpie discovery](docs/minimal-usage.md#自动发现-piopencodekimi-和-codex-magpie) to resolve their known locations on each collection. To inspect known standard local locations during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
+Create a private JSON config outside this checkout using the [setup guide](docs/minimal-usage.md). Use explicit absolute paths, select [automatic Pi, OpenCode and Kimi discovery](docs/minimal-usage.md#自动发现-piopencode-和-kimi) to resolve their known locations, or let [directory rules](docs/minimal-usage.md#按目录规则自动发现-codex-和-claude-code) find Codex and Claude Code session directories anywhere under HOME and extra roots on each collection. To inspect candidates during setup, run `./target/release/agent-usage discover` (read-only) and review the paths before saving your config.
 
 ```sh
 ./target/release/agent-usage collect --config PRIVATE_CONFIG --cache PRIVATE_CACHE --output PRIVATE_SNAPSHOT --summary

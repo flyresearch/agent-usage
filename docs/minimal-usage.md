@@ -16,13 +16,14 @@
 
 支持 XDG_CONFIG_HOME/XDG_DATA_HOME，也可通过 AGENT_USAGE_CONFIG、AGENT_USAGE_STATE_DIR 指定位置。目录须已存在，且配置、缓存、快照所在目录需要允许创建锁标记文件。
 
-运行 `./target/release/agent-usage discover` 可以只读检查本机标准位置。用 `--home PRIVATE_ABSOLUTE_HOME` 指定检查目录时不会合并环境变量中的候选目录。输出含本机路径，请留在本机。审核后将需要的来源写入私有配置，`collect` 只读取显式列出的来源。
+运行 `./target/release/agent-usage discover` 可以只读检查本机标准位置，以及按目录规则识别的 Codex、Claude Code 会话目录（列出的 ID 与 `codex-auto` / `claude-auto` 展开的一致）。用 `--home PRIVATE_ABSOLUTE_HOME` 指定检查目录时不会合并环境变量中的候选目录。输出含本机路径，请留在本机。审核后将需要的来源写入私有配置，`collect` 只读取配置中列出的来源及其选用的自动来源。
 
 | 适配器 | `paths` 中每一项的类型 |
 |---|---|
 | `codex-jsonl`、`openclaw-codex-jsonl` | 递归读取目录中的 `.jsonl` 和 `.jsonl.zst`，两者须使用独立目录 |
 | `claude-jsonl`、[`workbuddy-jsonl`](workbuddy-adapter.md) | 递归读取目录中的 `.jsonl` |
-| `pi-auto` / `opencode-auto` / `kimi-auto` / `codex-magpie-auto` | 每轮查找标准位置，`paths` 可为空或补充绝对路径 |
+| `pi-auto` / `opencode-auto` / `kimi-auto` | 每轮查找标准位置，`paths` 可为空或补充绝对路径 |
+| `codex-auto` / `claude-auto` | 每轮按目录规则查找会话根目录，`paths` 可为空或补充额外根目录（支持单段通配） |
 | `opencode-sqlite` / `opencode-json` | OpenCode 的 opencode.db、opencode-next.db 文件 / storage/message 目录 |
 | `pi-jsonl` | Pi agent/sessions 目录 |
 | `kimi-jsonl` | Kimi CLI 或 Kimi Code 的 sessions 目录，仅 wire.jsonl |
@@ -52,24 +53,52 @@ Copilot 和 Cursor 的导出目录需手动选择，不自动启用遥测或同�
 }
 ```
 
-### 自动发现 Pi、OpenCode、Kimi 和 codex-magpie
+### 自动发现 Pi、OpenCode 和 Kimi
 
-Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持，codex-magpie 从 Collector 0.2.1 起支持。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
+Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持。每次 `collect` 都在来源机器上重新查找，不执行 harness 或改写配置。
 
 ```json
 [
   {"id":"pi","adapter":"pi-auto","paths":[]},
   {"id":"opencode","adapter":"opencode-auto","paths":[]},
-  {"id":"kimi","adapter":"kimi-auto","paths":[]},
-  {"id":"codex-magpie","adapter":"codex-magpie-auto","paths":[]}
+  {"id":"kimi","adapter":"kimi-auto","paths":[]}
 ]
 ```
 
 - Pi 查找 `~/.pi/agent/sessions`、`~/.pi/free-agent/sessions`、Pi Free 模型散列目录下的 sessions，以及 `PI_CODING_AGENT_DIR` 下的 sessions 和 `PI_CODING_AGENT_SESSION_DIR`。额外的 `--session-dir` 目录可补入 `paths`。
 - OpenCode 查找默认和 `XDG_DATA_HOME` 下的 opencode 目录，读取旧版 `storage/message`、`opencode.db`、`opencode-next.db` 及已知渠道数据库。支持 `OPENCODE_DB` 绝对路径或相对数据目录的文件名。额外路径可填数据库文件或旧消息目录。
 - Kimi 查找 `~/.kimi/sessions`、`~/.kimi-code/sessions`、`KIMI_SHARE_DIR` 和 `KIMI_CODE_HOME` 下的 sessions。只读递归匹配 `wire.jsonl`，包含子代理。优先用同一来源覆盖所有根目录，避免跨来源重复计量。迁移后请保留旧 wire，历史聊天导入可能不含原始用量。
-- codex-magpie 用独立的 `CODEX_HOME` 运行 Codex，查找 `~/.local/share/codex-magpie/codex/sessions`。其会话是普通 Codex rollout，按 `codex-jsonl` 的规则计量，agent 仍为 `codex`，用 source ID 与原生 Codex 区分。不读取 wrapper 的 `home` 目录、配置、密钥或 SQLite 状态库。若 wrapper 改用其他 `CODEX_HOME`，把其 `sessions` 目录加入 `paths`。原先手工配置同一目录的 `codex-jsonl` 来源须删除或改为该自动来源，否则两者重叠会返回 `overlapping_paths`；沿用原 source ID 可保持 UI 中的来源标签不变。
-- 只使用采集进程可见的环境变量。不会遍历整个 HOME、归档或备份。未发现任何可用路径时返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
+- 只使用采集进程可见的环境变量。这三类来源只检查固定位置，不遍历 HOME、归档或备份。未发现任何可用路径时返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
+
+### 按目录规则自动发现 Codex 和 Claude Code
+
+Collector 0.2.2 起支持。不按应用名写死路径：每次 `collect` 按会话目录的结构规则查找，凡符合规则的目录都会被发现，例如 `~/.codex/sessions`、其他工具用独立 `CODEX_HOME` 保存的会话（如 `~/.local/share/<工具>/codex/sessions`），以及额外根目录下的同类目录。
+
+```json
+[
+  {"id":"codex","adapter":"codex-auto","paths":[]},
+  {"id":"claude","adapter":"claude-auto","paths":["/srv/agents/*/data"]}
+]
+```
+
+| 规则 | 识别条件 | 计量 |
+|---|---|---|
+| `codex-auto` | 名为 `sessions` 的目录，内有 `YYYY/MM/DD/rollout-*.jsonl[.zst]`，或直接含 `rollout-*` 文件。`.openclaw/codex/sessions` 除外 | `codex-jsonl` |
+| `claude-auto` | 父目录名为 `.claude`、`claude` 或 `.claude-*` / `claude_*` 的 `projects` 目录，其子目录含 `*.jsonl` | `claude-jsonl` |
+
+- **查找范围**：HOME。另外查找 `CODEX_HOME/sessions`、`CLAUDE_CONFIG_DIR/projects`（这两处不要求目录名）、`XDG_DATA_HOME` 和 `XDG_CONFIG_HOME`，以及 `paths` 中的额外根目录。`paths` 每项须为绝对路径，可在单个路径段内用 `*`、`?` 通配。每项须至少找到一个会话目录，否则返回 `source_missing`。
+- **范围限制**：会话目录最多在查找根目录下 6 层（已知最深为 `.local/share/<工具>/<CODEX_HOME>/sessions`，5 层）。不跟随符号链接，不跨文件系统，找到会话目录后不再深入。跳过的目录如下，需要时把目录显式加入 `paths` 或改用手动来源：
+  - 版本库、依赖和构建目录：`.git`、`node_modules`、`target`。
+  - 缓存和工具链。
+  - 回收站，以及名称含 backup / archive 的目录和虚拟机目录。
+  - 凭据目录：`.ssh`、`.gnupg`、`.aws` 等。
+  - 根目录以下名为 `home` / `Users` 的目录。这类目录通常是其他机器的镜像 HOME、容器根目录或沙箱 HOME。
+  - HOME 下的 `Library`、`Documents`、`Desktop`、`Downloads` 等系统或隐私目录。读取这些目录可能触发 macOS 隐私授权。
+- **只读**：只列出目录项，不打开会话正文或凭据，也不改写配置。候选会话目录或配置的根目录不可读时返回 `source_unreadable`，与会话无关的不可读目录直接跳过。
+- **来源 ID**：每个会话根目录展开为一个来源，ID 为 `<配置 id>.<8 位十六进制>`，后缀是该目录相对 HOME 路径的摘要。原生 Codex 与包装工具的会话因此可以区分，各机同一布局的 ID 相同，快照中不出现路径。运行 `discover` 可在本机查看 ID 与路径的对应关系。
+- **与手动来源共存**：其他来源已配置的相同目录仍归该来源，保留原 ID，不重复计量。只要来源以手动方式写入，就能固定显示名称，规则来源只补充新增目录。手动来源包含（或位于）规则发现的目录时返回 `overlapping_paths`。每条规则最多配置一个规则来源。
+- **缺失与删除**：规则来源一个目录都没找到时返回 `source_missing`，不显示为零。某个目录被删除后，下一次成功快照不再包含该来源，与删除日志文件相同。需要持续存在的目录请写成手动来源。
+- **迁移**：0.2.1 的 `codex-magpie-auto` 已移除，改用 `codex-auto`。手动配置的 `codex-jsonl` / `claude-jsonl` 可以保留，再加上规则来源。旧版采集器会以 `unsupported_adapter` 拒绝新 adapter，须先升级采集器再修改配置。
 
 ### 模型与来源配置
 

@@ -126,12 +126,30 @@ usage. Keeping the old wire alongside it preserved measured totals without
 duplication. Legacy sessions with no model evidence remain unknown. Test
 installs and data were isolated from the user's actual CLI configurations.
 
-## codex-magpie discovery
+## Directory-rule discovery
 
-Run `cargo test --locked --test codex_magpie`. Synthetic Codex rollouts under a
-temporary HOME cover `discover`, a missing root (`source_missing`), per-run
-rescans, warm-cache reuse, unchanged config identity, ignored archive copies and
-the overlap error against a duplicate manual `codex-jsonl` root. On a macOS
-source machine, a `codex-magpie-auto` collection matched an equivalent manual
-`codex-jsonl` config field for field, excluding generation time and config
-identity. Fleet rollout is not part of this check.
+Run `cargo test --locked --test rule_discovery` and `--test discover`.
+Synthetic homes cover:
+
+- Codex roots in `~/.codex`, a wrapper's XDG data directory, a project-local
+  `CODEX_HOME` and wildcard extra roots outside HOME, plus Claude roots in
+  `.claude` and `.claude-work`.
+- Skipped copies: archives, backups, dependency trees, `Library`, nested
+  `home` trees, OpenClaw's Codex home, too-deep, empty or non-Codex
+  `sessions`, Qwen `projects`, and symlink loops.
+- Collection behaviour: `source_missing` before installation and when a
+  configured root stops matching, per-run rescans, warm-cache reuse,
+  unchanged config identity, and IDs that match `discover`.
+- Configuration rules: manual sources keeping their roots and IDs, the overlap
+  error, one rule source per rule, override variables and passthrough scope.
+
+On a macOS source machine (Collector 0.2.2 release build, temporary configs
+only), `codex-auto` found `~/.codex/sessions` and the codex-magpie
+`CODEX_HOME` sessions root without naming either; `claude-auto` found
+`~/.claude/projects`. A mirrored Linux home under HOME was skipped. A manual
+`codex-jsonl` / `claude-jsonl` config with the same roots and IDs produced the
+same file counts. 2,372 of 2,373 rows were identical; the remaining row was
+the current day, which live sessions appended to between the two runs. Adding
+both rule sources to the host's existing manual config added no sources and no
+usage. `discover` on that HOME took about 0.8 s. Fleet rollout is not part of
+this check.

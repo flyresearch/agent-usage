@@ -4,14 +4,14 @@
 
 | 命令 | 行为 |
 |---|---|
-| `discover [--home PRIVATE_ABSOLUTE_HOME]` | 只读列出标准位置的候选来源。输出含路径，须留在本机 |
+| `discover [--home PRIVATE_ABSOLUTE_HOME]` | 只读列出标准位置及按目录规则识别的候选来源。输出含路径，须留在本机 |
 | `config-id --config PRIVATE_CONFIG` | 读取单机配置，输出主机 ID 和指纹，不检查来源可用性 |
 | `collect --config PRIVATE_CONFIG [--cache PRIVATE_CACHE] [--output PRIVATE_SNAPSHOT] [--summary]` | 采集全部启用来源。指定输出时保存完整快照，摘要选项只改变 stdout |
 | `report --snapshot PRIVATE_SNAPSHOT` | 校验已保存快照并输出 `usage_summary`，不扫描来源 |
 | `fleet-sync --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB` | 激活 Fleet 配置并刷新各主机 |
 | `fleet-report --config PRIVATE_FLEET_CONFIG --store PRIVATE_FLEET_DB` | 只读查看当前已激活配置的报告 |
 
-配置和缓存文件可用相对路径，父目录须已存在。来源必须使用绝对路径，文件和目录规则见[使用指南](minimal-usage.md)。`collect` 不扫描默认 HOME，也不展开环境变量或 `~`。根路径规范化后检查重叠，重复物理文件会失败。仅跳过指向同一来源根内、可正常枚举的受支持日志文件的符号链接，并记录 `deduplicated_symlink_files`。目录链接、悬空链接和越界链接均失败。
+配置和缓存文件可用相对路径，父目录须已存在。来源必须使用绝对路径，文件和目录规则见[使用指南](minimal-usage.md)。只有显式选用的自动来源才查找 HOME 和环境变量（见下文“自动来源”）；配置中的路径不展开环境变量或 `~`。根路径规范化后检查重叠，重复物理文件会失败。仅跳过指向同一来源根内、可正常枚举的受支持日志文件的符号链接，并记录 `deduplicated_symlink_files`。目录链接、悬空链接和越界链接均失败。
 
 ## 配置
 
@@ -27,7 +27,25 @@
 }
 ```
 
-这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`pi-auto`、`opencode-auto`、`kimi-jsonl`、`kimi-auto`、`codex-magpie-auto`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/显式别名值限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；默认按 `passthrough` 导出有效模型 ID，r24 起支持命名空间和版本标签。r25 起读取旧 `pattern` 配置时忽略整项，全来源自动识别。模型名不合规或缺失时归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+这只是占位示意，需在仓外私有配置中替换目录。adapter 支持 `codex-jsonl`、`claude-jsonl`、`workbuddy-jsonl`、`dsh-jsonl`、`agy-sqlite`、`hermes-sqlite`、`openclaw-sqlite`、`openclaw-codex-jsonl`、`opencode-sqlite`、`opencode-json`、`pi-jsonl`、`pi-auto`、`opencode-auto`、`kimi-jsonl`、`kimi-auto`、`codex-auto`、`claude-auto`、`qwen-jsonl`、`grok-jsonl`、`gemini-chats`、`copilot-otel`、`cursor-export`、`antigravity-jsonl`；其他值返回 `unsupported_adapter`。source ID 不得重复。host_id/source_id/显式别名值限 1–64 位 ASCII 字母数字及 `._-`，操作者应使用不含个人信息的受控标签。model_aliases 的键不会导出，且始终优先；默认按 `passthrough` 导出有效模型 ID，r24 起支持命名空间和版本标签。r25 起读取旧 `pattern` 配置时忽略整项，全来源自动识别。模型名不合规或缺失时归入 `unknown`，保留 token 并标记 coverage。如需严格白名单，设置 `model_name_policy` 为 `{"mode":"explicit"}`，细节见 [自动模型名称设计](automatic-model-names-design.md)。配置应保留于来源机器，不能入库。
+
+### 自动来源
+
+`pi-auto`、`opencode-auto`、`kimi-auto` 每轮查找各自的固定标准位置，展开后保持原 source ID。
+
+`codex-auto` 和 `claude-auto` 是目录规则来源，每条规则最多配置一个。每轮采集按目录结构识别会话根目录，查找范围包括 HOME、相应覆盖变量和 XDG 基础目录，以及来源 `paths` 中的额外根目录，然后把来源展开为每个根目录一个 `codex-jsonl` / `claude-jsonl` 来源：
+
+```json
+{"id": "codex", "adapter": "codex-auto", "paths": ["/srv/agents/*/data"]}
+```
+
+- `paths` 可为空。每项须为绝对路径，可在单个路径段内用 `*`、`?` 通配（不支持 `**`、`~` 或变量）。每项展开后须至少找到一个会话根目录，否则返回 `source_missing`。
+- 规则来源若一个根目录都没找到，返回 `source_missing`，不输出零用量。
+- 展开后的 source ID 为 `<配置 id>.<8 位十六进制>`。后缀取根目录相对 HOME 的路径（HOME 外取绝对路径）做 SHA-256 后的前 8 位。同一布局在各主机和多次运行间 ID 相同，快照不含路径。配置 ID 须留出 9 个字符，展开后不超过 64 位。
+- 其他来源已列出的相同根目录归该来源，不重复读取。嵌套重叠仍返回 `overlapping_paths`。
+- `model_name_policy.sources` 中的配置 ID 覆盖其展开出的全部来源。
+
+旧版采集器会以 `unsupported_adapter` 拒绝这两个 adapter。0.2.1 的 `codex-magpie-auto` 已移除，用 `codex-auto` 代替。
 
 指纹是结构化配置的 SHA-256，包含主机、来源路径和顺序、别名及命名策略。自动发现时，快照配置指纹仍匹配不访问来源的 `config-id`。缓存指纹基于展开后的配置，路径集、策略或解析器修订变化会使缓存失效。Fleet 顶层指纹针对独立的多机配置，不能与嵌套单机指纹比较。
 

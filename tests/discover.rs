@@ -19,8 +19,11 @@ fn discover_empty_home_returns_empty_sources() {
 fn discover_finds_known_standard_sources_and_passes_collector_validation() {
     let home = TempDir::new().unwrap();
     let root = home.path();
-    fs::create_dir_all(root.join(".codex/sessions")).unwrap();
-    fs::create_dir_all(root.join(".claude/projects")).unwrap();
+    // Rule-matched roots need evidence of sessions, not just the directory.
+    fs::create_dir_all(root.join(".codex/sessions/2026/12/01")).unwrap();
+    fs::write(root.join(".codex/sessions/2026/12/01/rollout-a.jsonl"), b"").unwrap();
+    fs::create_dir_all(root.join(".claude/projects/-p")).unwrap();
+    fs::write(root.join(".claude/projects/-p/s.jsonl"), b"").unwrap();
     fs::create_dir_all(root.join(".workbuddy/projects")).unwrap();
     fs::create_dir_all(root.join(".codebuddy/projects")).unwrap();
     fs::create_dir_all(root.join(".gemini/antigravity-cli/conversations")).unwrap();
@@ -34,7 +37,11 @@ fn discover_finds_known_standard_sources_and_passes_collector_validation() {
     fs::write(root.join(".codex/auth.json"), b"{}").unwrap();
 
     let report = discover::discover_in_home(root, false).unwrap();
-    let ids: Vec<&str> = report.sources.iter().map(|s| s.id.as_str()).collect();
+    let ids: Vec<&str> = report
+        .sources
+        .iter()
+        .map(|s| s.id.split('.').next().unwrap())
+        .collect();
     assert_eq!(
         ids,
         vec![
@@ -74,6 +81,7 @@ fn discover_deduplicates_overlapping_symlink_sources() {
     let home = TempDir::new().unwrap();
     let root = home.path();
     fs::create_dir_all(root.join(".codex/sessions")).unwrap();
+    fs::write(root.join(".codex/sessions/rollout-a.jsonl"), b"").unwrap();
     fs::create_dir_all(root.join(".openclaw/codex")).unwrap();
     // Point openclaw-codex to the same physical directory as codex.
     symlink(
@@ -84,7 +92,8 @@ fn discover_deduplicates_overlapping_symlink_sources() {
 
     let report = discover::discover_in_home(root, false).unwrap();
     assert_eq!(report.sources.len(), 1);
-    assert_eq!(report.sources[0].id, "codex");
+    assert!(report.sources[0].id.starts_with("codex."));
+    assert_eq!(report.sources[0].adapter, "codex-jsonl");
 }
 
 #[cfg(unix)]
