@@ -36,6 +36,7 @@ fn actual_collector_invocation_returns_valid_snapshot_and_checks_identity() {
     let logs = d.path().join("logs");
     fs::create_dir(&logs).unwrap();
     let cfg = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         sources: vec![Source {

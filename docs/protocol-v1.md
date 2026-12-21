@@ -44,6 +44,7 @@
 - 展开后的 source ID 为 `<配置 id>.<8 位十六进制>`。后缀取根目录相对 HOME 的路径（HOME 外取绝对路径）做 SHA-256 后的前 8 位。同一布局在各主机和多次运行间 ID 相同，快照不含路径。配置 ID 须留出 9 个字符，展开后不超过 64 位。
 - 其他来源已列出的相同根目录归该来源，不重复读取。嵌套重叠仍返回 `overlapping_paths`。
 - `model_name_policy.sources` 中的配置 ID 覆盖其展开出的全部来源。
+- 0.2.7 起可选 `model_fallbacks`：按来源 ID 和统计日为缺少模型名的记录指定模型，规则来源的配置 ID 覆盖其展开出的全部来源，见 [使用说明](minimal-usage.md#模型与来源配置)。
 
 旧版采集器会以 `unsupported_adapter` 拒绝这两个 adapter。0.2.1 的 `codex-magpie-auto` 已移除，用 `codex-auto` 代替。
 

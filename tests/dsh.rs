@@ -89,6 +89,7 @@ fn parse(rows: &[Value]) -> Result<parser::Parsed> {
 
 fn config(root: &Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "dsh-fixture-host".into(),
         sources: vec![Source {

@@ -19,6 +19,7 @@ fn parse(rows: &[Value]) -> Result<parser::Parsed> {
 }
 fn config(root: &std::path::Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture-host".into(),
         model_aliases: aliases(),

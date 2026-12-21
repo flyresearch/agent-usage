@@ -209,6 +209,7 @@ fn discover_matches_layouts_anywhere_under_home_and_skips_copies() {
 
     // Discovered sources pass collector validation as-is.
     let cfg = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "synthetic-host".into(),
         sources: report.sources,

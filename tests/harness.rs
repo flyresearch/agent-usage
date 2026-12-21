@@ -4,6 +4,7 @@ use std::{fs, path::Path};
 
 fn config(root: &Path, adapter: &str) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         sources: vec![Source {

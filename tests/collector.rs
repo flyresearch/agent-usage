@@ -23,6 +23,7 @@ fn sum(p: &parser::Parsed) -> Tokens {
 const T: &str = "2026-01-01T00:00:00Z";
 fn config(root: &std::path::Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "test-host".into(),
         sources: vec![Source {

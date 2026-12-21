@@ -626,6 +626,17 @@ fn collect_inner(
         add_coverage(&mut status.coverage, &parsed.coverage)?;
         for original in &parsed.records {
             let mut attributed = original.clone();
+            if attributed.model == "unknown" {
+                if let Some(model) = attributed.day.as_deref().and_then(|d| resolver.fallback(d)) {
+                    attributed.model = model.into();
+                    attributed.model_key = hash(model.as_bytes());
+                    status.coverage.unknown_model_records = status
+                        .coverage
+                        .unknown_model_records
+                        .checked_sub(1)
+                        .ok_or(Error("invalid_cache_projection"))?;
+                }
+            }
             if config.sources[i].adapter == "openclaw-codex-jsonl" {
                 attributed.backend = Some("codex".into());
             }

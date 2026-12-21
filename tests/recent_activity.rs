@@ -18,6 +18,7 @@ fn parsed(rows: &[Value]) -> parser::Parsed {
 fn project(rows: &[Value], now: i64) -> RecentActivity {
     let p = parsed(rows);
     let config = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         sources: vec![Source {
@@ -85,6 +86,7 @@ fn warm_cache_reprojects_time_without_freezing_recent_usage() {
     let now = Utc::now().timestamp();
     fs::write(root.join("a.jsonl"), format!("{}\n", row("one", now - 5))).unwrap();
     let cfg = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         sources: vec![Source {

@@ -76,6 +76,7 @@ fn collector_buckets_by_hour_and_role_without_changing_daily_sum_or_cache() {
     )
     .unwrap();
     let config = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: aliases(),
@@ -116,6 +117,7 @@ fn legacy_snapshot_without_dimensions_remains_readable() {
     )
     .unwrap();
     let config = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: aliases(),

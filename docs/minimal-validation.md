@@ -199,3 +199,14 @@ A Qwen fixture in the default location is read as `qwen-jsonl` with its usage
 counted, the configuration identity stays the same throughout, and a missing
 explicit extra path still fails with `source_missing`. The Pi/OpenCode check
 from 0.2.5 now expects no coverage gap when nothing is installed.
+
+## Dated model fallbacks
+
+`tests/model_fallbacks.rs` collects a Kimi legacy fixture whose records carry
+no model name, with ranges before and from a boundary day. Records on either
+side get the configured models, a record that logs its own model keeps it, and
+a record without a timestamp stays `unknown`, the only unknown counted; cold
+and warm collections match and totals equal those without the setting.
+Malformed, unordered, overlapping or unknown-source ranges are rejected with
+`invalid_config`, and a configuration without the setting does not serialize
+it.

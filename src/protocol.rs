@@ -43,6 +43,33 @@ pub struct Config {
         deserialize_with = "policy_present"
     )]
     pub model_name_policy: Option<ModelNamePolicy>,
+    /// Per source: the model to report, by collector day, for records whose
+    /// log carries no usable model name. Never overrides a logged model.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_fallbacks: BTreeMap<String, Vec<ModelFallback>>,
+}
+/// `from` is inclusive and `until` exclusive, both `YYYY-MM-DD` in the
+/// collector's reporting day; an omitted bound is open.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelFallback {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<String>,
+    pub model: String,
+}
+impl ModelFallback {
+    fn covers(&self, day: &str) -> bool {
+        self.from.as_deref().is_none_or(|f| f <= day)
+            && self.until.as_deref().is_none_or(|u| day < u)
+    }
+}
+fn fallback_day(s: &Option<String>) -> bool {
+    s.as_deref().is_none_or(|d| {
+        chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+            .is_ok_and(|v| v.format("%Y-%m-%d").to_string() == d)
+    })
 }
 fn no_model_policy(policy: &Option<ModelNamePolicy>) -> bool {
     policy.as_ref().is_none_or(ModelNamePolicy::retired)
@@ -97,6 +124,32 @@ fn unique_sources<'de, D: serde::Deserializer<'de>>(
 }
 impl Config {
     pub fn validate_policy(&self) -> Result<()> {
+        for (id, ranges) in &self.model_fallbacks {
+            if !self.sources.iter().any(|s| &s.id == id) || ranges.is_empty() {
+                return Err(Error("invalid_config"));
+            }
+            for (i, r) in ranges.iter().enumerate() {
+                let ordered = match (&r.from, &r.until) {
+                    (Some(f), Some(u)) => f < u,
+                    _ => true,
+                };
+                // Ranges are listed in order and do not overlap.
+                let after = i == 0
+                    || match (&ranges[i - 1].until, &r.from) {
+                        (Some(u), Some(f)) => u <= f,
+                        _ => false,
+                    };
+                if !ordered
+                    || !after
+                    || !fallback_day(&r.from)
+                    || !fallback_day(&r.until)
+                    || !label(&r.model)
+                    || r.model == "unknown"
+                {
+                    return Err(Error("invalid_config"));
+                }
+            }
+        }
         if let Some(p) = self.model_name_policy.as_ref().filter(|p| !p.retired()) {
             match p.mode.as_str() {
                 "explicit" => {
@@ -127,19 +180,29 @@ impl Config {
         ModelResolver {
             aliases: &self.model_aliases,
             passthrough,
+            fallbacks: self.model_fallbacks.get(source).map_or(&[], Vec::as_slice),
         }
     }
 }
 pub struct ModelResolver<'a> {
     pub aliases: &'a BTreeMap<String, String>,
     pub passthrough: bool,
+    pub fallbacks: &'a [ModelFallback],
 }
 impl<'a> ModelResolver<'a> {
     pub fn default_for(aliases: &'a BTreeMap<String, String>) -> Self {
         Self {
             aliases,
             passthrough: true,
+            fallbacks: &[],
         }
+    }
+    /// The configured model for a record without a usable model name.
+    pub fn fallback(&self, day: &str) -> Option<&'a str> {
+        self.fallbacks
+            .iter()
+            .find(|r| r.covers(day))
+            .map(|r| r.model.as_str())
     }
 }
 impl ModelResolver<'_> {
@@ -153,7 +216,10 @@ impl ModelResolver<'_> {
             .or_else(|| self.automatic(raw).then_some(raw))
     }
     pub fn permits(&self, name: &str) -> bool {
-        name == "unknown" || self.aliases.values().any(|v| v == name) || self.automatic(name)
+        name == "unknown"
+            || self.aliases.values().any(|v| v == name)
+            || self.fallbacks.iter().any(|r| r.model == name)
+            || self.automatic(name)
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

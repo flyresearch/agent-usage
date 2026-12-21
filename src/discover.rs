@@ -867,6 +867,12 @@ fn expand_rule_sources(config: &mut Config, active: &mut Option<String>) -> Resu
                 paths: vec![root],
             });
         }
+        // Model fallbacks for the rule source apply to every root.
+        if let Some(ranges) = config.model_fallbacks.remove(&source.id) {
+            for id in &ids {
+                config.model_fallbacks.insert(id.clone(), ranges.clone());
+            }
+        }
         // A passthrough scope naming the rule source covers all its roots.
         if let Some(policy) = config.model_name_policy.as_mut() {
             if policy.sources.remove(&source.id).is_some() {

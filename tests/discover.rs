@@ -64,6 +64,7 @@ fn discover_finds_known_standard_sources_and_passes_collector_validation() {
 
     // Discovered sources must satisfy the collector's own validation rules.
     let cfg = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "synthetic-host".to_string(),
         sources: report.sources,

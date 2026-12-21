@@ -11,6 +11,7 @@ fn setup(root: &Path, id: &str) -> (HostConfig, PathBuf) {
     let logs = dir.join("logs");
     fs::create_dir(&logs).unwrap();
     let cfg = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: id.into(),
         sources: vec![Source {

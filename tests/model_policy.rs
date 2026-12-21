@@ -10,6 +10,7 @@ fn fixture(name: &str) -> String {
 }
 fn cfg(a: &std::path::Path, b: &std::path::Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "host".into(),
         sources: vec![

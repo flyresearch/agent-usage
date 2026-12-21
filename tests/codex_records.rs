@@ -383,6 +383,7 @@ fn copied_record_files_dedup_and_mixed_storage_fails_even_warm() {
     fs::write(root.join("a.jsonl"), &text).unwrap();
     fs::write(root.join("b.jsonl"), &text).unwrap();
     let c = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: BTreeMap::new(),
@@ -585,6 +586,7 @@ fn parent_and_child_are_independent_and_warm_cache_keeps_coverage() {
     )
     .unwrap();
     let c = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: BTreeMap::from([("synthetic-model".into(), "test-model".into())]),
@@ -723,6 +725,7 @@ fn early_unmetered_transcript_is_not_claimed_as_zero_usage() {
     )
     .unwrap();
     let c = Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: BTreeMap::new(),
@@ -836,6 +839,7 @@ fn cross_file_model_evidence_survives_cache_and_file_order() {
         fs::write(root.join("b.jsonl"), format!("{b}\n")).unwrap();
         fs::write(root.join("extra.jsonl"), format!("{missing}\n")).unwrap();
         let cfg = Config {
+            model_fallbacks: Default::default(),
             schema_version: 1,
             host_id: "fixture".into(),
             model_aliases: BTreeMap::new(),

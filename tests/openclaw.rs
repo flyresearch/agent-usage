@@ -9,6 +9,7 @@ fn db(p: &Path) -> Connection {
 }
 fn config(p: &Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         sources: vec![Source {

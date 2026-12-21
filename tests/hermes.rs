@@ -8,6 +8,7 @@ fn database(path: &Path) -> Connection {
 }
 fn config(path: &Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: BTreeMap::from([("synthetic".into(), "test-model".into())]),

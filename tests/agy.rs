@@ -71,6 +71,7 @@ fn aliases() -> BTreeMap<String, String> {
 }
 fn config(path: &Path) -> Config {
     Config {
+        model_fallbacks: Default::default(),
         schema_version: 1,
         host_id: "fixture".into(),
         model_aliases: aliases(),

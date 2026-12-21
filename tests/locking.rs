@@ -33,6 +33,7 @@ impl Fixture {
         let line = json!({"type":"event_msg","timestamp":"2026-01-01T00:00:00Z","payload":{"type":"token_count","model":"test-model","info":{"total_token_usage":{"input_tokens":10,"output_tokens":2}}}});
         fs::write(root.path().join("source/log.jsonl"), format!("{line}\n")).unwrap();
         let config = Config {
+            model_fallbacks: Default::default(),
             schema_version: 1,
             host_id: "fixture".into(),
             model_aliases: std::collections::BTreeMap::new(),
