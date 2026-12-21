@@ -153,3 +153,21 @@ the current day, which live sessions appended to between the two runs. Adding
 both rule sources to the host's existing manual config added no sources and no
 usage. `discover` on that HOME took about 0.8 s. Fleet rollout is not part of
 this check.
+
+## Codex lagging mirror (r27)
+
+`tests/codex_records.rs` covers the accepted case (a mirror lagging by one
+response, also repeatedly) and the cases that must still fail: a total that did
+not move or moved by a different amount, compaction in between, a last value
+that is not the previously verified response, a second lagging repeat for the
+same response, and no earlier mirror with a total.
+
+On a Linux aarch64 source machine (temporary configs and caches only), r26
+failed a Codex sessions root of 18 files with `unmatched_response_mirror`. One
+file ended with a mirror whose last value repeated the previous response while
+its total included the newest one. With r27 that file parsed with 6 response
+records and 6 mirrors, and its total equalled the sum of the response records.
+The other 17 files gave identical rows and coverage under r26 and r27, and the
+whole root collected completely with no unknown models. On a macOS source
+machine, r26 and r27 produced identical rows (572 keys) and coverage for every
+configured source.

@@ -18,7 +18,7 @@
 
 1. 文件尚未出现 response 记录时采用 legacy total/last 规则。出现首条 response 后，以 usage 为新增用量，不相加 turn/thread 累计。
 2. response 身份由 thread_id + response_id 组成，持久化只保留哈希；相同数值的不同 response 仍分别计入。缺身份、重复身份数据矛盾或线程冲突均失败。
-3. token_count 只作镜像核对。compacted 之后的分项零、total 非零 last 可作为上下文估算，不作为新增用量。无法匹配的非零用量或缺少必要字段明确失败。
+3. token_count 只作镜像核对。compacted 之后的分项零、total 非零 last 可作为上下文估算，不作为新增用量。无法匹配的非零用量或缺少必要字段明确失败。r27 起接受一种滞后镜像：Codex 可能已把最新 response 计入 total，last 却仍是上一个已核对 response 的用量。仅当 last 与之完全相同、total 相对上一条带 total 的镜像每个分项恰好增加最新 response 的用量、且其间没有 compacted 时，才按镜像计数；同一 response 不能再被滞后镜像重复核对。
 4. 已完成 response 的记录可先于镜像写入，不能因为镜像尚未出现就丢弃该 response。未完成 JSONL 末行仍延期。
 5. 响应自己的 model 优先，重放可补齐缺失值，显式模型冲突失败。没有显式模型时，仅在 record.turn_id 与当前 turn_context 匹配时采用上下文模型，否则 unknown。压缩涉及的最新 response 不假定使用会话模型：仅当 compacted 的 compaction_response_id 与该 response 一致，采用 resume_metadata.previous_turn_settings.model；无该字段时，采用其后紧接、turn_id 与该 response 相同的 turn_context 模型（Codex 压缩后会为同一 turn 重写上下文）。模型遵循来源命名策略；证据缺失、ID 或 turn 不符、或中间先出现新 response 时仍为 unknown（p2b-11）。缺时间仍未分摊。
 6. 同 source 的相同 thread 同时存在 legacy-only 和 response 格式文件时，无法证明跨格式去重则失败。普通 response 文件复制按身份去重；单文件有序升级前缀允许。

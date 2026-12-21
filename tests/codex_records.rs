@@ -164,6 +164,70 @@ fn unmatched_mirror_cannot_hide_downgraded_or_missing_records() {
         "unmatched_response_mirror"
     );
 }
+fn count_after(last: (u64, u64), total: (u64, u64)) -> Value {
+    json!({"type":"event_msg","timestamp":"2026-01-01T00:00:01Z","payload":{"type":"token_count","info":{"last_token_usage":usage(last.0,last.1),"total_token_usage":usage(total.0,total.1)}}})
+}
+#[test]
+fn stale_last_with_advanced_total_is_a_mirror() {
+    // Codex may repeat the previous last usage while the total already
+    // includes the newest response.
+    let p = parse(&[
+        context(),
+        record("one", 100, 20),
+        count_after((100, 20), (100, 20)),
+        record("two", 30, 5),
+        count_after((100, 20), (130, 25)),
+        // Lagging again by one response is still exact.
+        record("three", 7, 1),
+        count_after((30, 5), (137, 26)),
+        record("four", 2, 1),
+        count_after((2, 1), (139, 27)),
+    ])
+    .unwrap();
+    assert_eq!(total(&p), 166);
+    assert_eq!(p.coverage.response_usage_records, 4);
+    assert_eq!(p.coverage.mirrored_usage_records, 4);
+}
+#[test]
+fn stale_last_needs_exact_total_evidence() {
+    let start = [
+        context(),
+        record("one", 100, 20),
+        count_after((100, 20), (100, 20)),
+        record("two", 30, 5),
+    ];
+    let compact = json!({"type":"compacted","payload":{}});
+    let cases: [&[Value]; 5] = [
+        // The total did not move: the newest response has no mirror evidence.
+        &[count_after((100, 20), (100, 20))],
+        // The total moved, but not by the newest response.
+        &[count_after((100, 20), (140, 25))],
+        // Compaction rewrites context totals.
+        &[compact, count_after((100, 20), (130, 25))],
+        // Only an exact repeat of the previous verified mirror is stale.
+        &[count_after((90, 20), (130, 25))],
+        // A second stale repeat would claim a third, unseen response.
+        &[
+            count_after((100, 20), (130, 25)),
+            count_after((100, 20), (160, 30)),
+        ],
+    ];
+    for tail in cases {
+        let rows: Vec<Value> = start.iter().chain(tail).cloned().collect();
+        assert_eq!(parse(&rows).unwrap_err().0, "unmatched_response_mirror");
+    }
+    // Without a verified mirror there is nothing to repeat.
+    assert_eq!(
+        parse(&[
+            record("one", 100, 20),
+            record("two", 30, 5),
+            count_after((100, 20), (130, 25)),
+        ])
+        .unwrap_err()
+        .0,
+        "unmatched_response_mirror"
+    );
+}
 #[test]
 fn record_at_eof_does_not_need_mirror() {
     let p = parse(&[context(), record("one", 10, 2)]).unwrap();

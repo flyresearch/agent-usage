@@ -25,6 +25,8 @@ pub(super) struct ResponseUsage {
     last_identity: Option<(String, String)>,
     // Compaction record awaiting the turn context Codex re-emits for its turn.
     pending: Option<(usize, String)>,
+    // Latest mirror with a total: the response usage it verified, and the total.
+    mirrored: Option<([u64; 5], [u64; 5])>,
 }
 fn attribute(r: &mut Record, raw: Option<&str>, aliases: &ModelResolver<'_>, cov: &mut Coverage) {
     let was_unknown = r.model == "unknown";
@@ -58,6 +60,7 @@ impl ResponseUsage {
     ) {
         self.compacted = true;
         self.pending = None;
+        self.mirrored = None;
         // Compaction may use a different model than the conversation context.
         // Attribute it only when the compacted event names the latest response;
         // the model comes from the recorded previous turn settings, otherwise
@@ -246,12 +249,14 @@ impl ResponseUsage {
         self.pending = None;
         Ok(())
     }
-    pub fn mirror(&self, info: &Value, cov: &mut Coverage) -> Result<()> {
+    pub fn mirror(&mut self, info: &Value, cov: &mut Coverage) -> Result<()> {
         // Totals are context counters and can be rewritten by compaction. They
         // are validated, never added to lifetime response usage.
-        if let Some(t) = info.get("total_token_usage").filter(|t| !t.is_null()) {
-            codex_usage(t, cov)?;
-        }
+        let total = info
+            .get("total_token_usage")
+            .filter(|t| !t.is_null())
+            .map(|t| codex_usage(t, cov))
+            .transpose()?;
         let last = info
             .get("last_token_usage")
             .filter(|t| !t.is_null())
@@ -263,7 +268,7 @@ impl ResponseUsage {
             cov.context_estimate_records += 1;
             return Ok(());
         }
-        if Some(usage) != self.last {
+        if Some(usage) != self.last && !self.stale_repeat(usage, total) {
             return Err(Error("unmatched_response_mirror"));
         }
         if last.get("total_tokens").is_some()
@@ -271,7 +276,23 @@ impl ResponseUsage {
         {
             return Err(Error("unmatched_response_mirror"));
         }
+        // A stale repeat still verifies the newest response, so record that.
+        self.mirrored = total.zip(self.last).map(|(t, newest)| (newest, t));
         cov.mirrored_usage_records += 1;
         Ok(())
+    }
+    // Codex can advance a mirror's context total by the newest response while
+    // repeating the previously verified response's usage as last. Such a
+    // mirror adds nothing: accept it only when the repeat is exact and the
+    // total moved by exactly the newest response, with no compaction between.
+    fn stale_repeat(&self, usage: [u64; 5], total: Option<[u64; 5]>) -> bool {
+        match (self.mirrored, total, self.last) {
+            (Some((last, before)), Some(after), Some(newest)) => {
+                !self.compacted
+                    && last == usage
+                    && (0..5).all(|i| after[i].checked_sub(before[i]) == Some(newest[i]))
+            }
+            _ => false,
+        }
     }
 }
