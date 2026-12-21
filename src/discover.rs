@@ -262,6 +262,9 @@ fn candidates(spec: &CandidateSpec, home: &Path, include_env: bool) -> Result<Ve
 
 /// Expand only sources explicitly opted into automatic discovery. Explicit
 /// additional paths remain mandatory and all roots pass normal validation.
+/// An automatic source that finds nothing (a harness not yet used on this
+/// host) stays as a source with no paths, reported as `empty`; it neither
+/// fails the host nor disappears from the snapshot.
 /// Rule sources (`codex-auto`, `claude-auto`) become one concrete source per
 /// discovered root; see [`expand_rule_sources`].
 pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> Result<Config> {
@@ -299,9 +302,6 @@ pub(crate) fn resolve_sources(config: &Config, active: &mut Option<String>) -> R
                 seen.push(root.clone());
                 source.paths.push(root);
             }
-        }
-        if source.paths.is_empty() {
-            return Err(Error("source_missing"));
         }
     }
     expand_rule_sources(&mut resolved, active)?;
@@ -767,8 +767,8 @@ fn expand(pattern: &Path) -> Result<Vec<PathBuf>> {
 /// source's own `paths` (absolute directories or component wildcards, each
 /// required to yield at least one root). Roots equal to a path of another
 /// source stay with that source and are not read twice; nested overlaps are
-/// left for validation to reject. A rule source that finds nothing fails with
-/// `source_missing` instead of reporting zero usage.
+/// left for validation to reject. A rule source that finds no root at all stays
+/// as itself with no paths and is reported `empty`.
 fn expand_rule_sources(config: &mut Config, active: &mut Option<String>) -> Result<()> {
     let wanted: Vec<&'static Rule> = RULES
         .iter()
@@ -826,7 +826,9 @@ fn expand_rule_sources(config: &mut Config, active: &mut Option<String>) -> Resu
             roots.extend(found.into_iter().map(|(_, p)| p));
         }
         if roots.is_empty() {
-            return Err(Error("source_missing"));
+            // Not used on this host yet: keep the rule source itself, empty.
+            sources.push(source);
+            continue;
         }
         let mut ids = Vec::new();
         for root in roots.into_iter().filter(|r| !claimed.contains(r)) {

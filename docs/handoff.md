@@ -4,13 +4,26 @@ Start with AGENTS.md, then [setup](minimal-usage.md), [validation](minimal-valid
 
 ## Current baseline
 
-Package 0.2.4 is experimental; source parser version r28, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
+Package 0.2.5 is experimental; source parser version r28, snapshot schema v1, and app-owned fleet store schema 3 (per-host collector config is not pinned by the coordinator). The implemented surface includes [sixteen agent families](minimal-usage.md) with local JSON, JSONL, SQLite and CSV inputs, local/SSH fleet orchestration, atomic last-good aggregation, and a separate native macOS UI fork. Hosts explicitly choose paths, automatic Pi, OpenCode and Kimi locations, or rule-based Codex and Claude Code discovery.
 
 Use the [validation record](minimal-validation.md) for commands, native platforms and the [r25 deployment checks](minimal-validation.md#r25-fleet-validation). A fresh checkout contains no operational config, logs, snapshots or credentials. Run `discover` privately and review explicit source paths before collecting.
 
 Since p2b-17, valid model IDs pass through by default. Explicit aliases win. Legacy prefix rules are ignored. Choose `explicit` only for an alias-only allowlist. agy #21 display names always require an alias. See the [model policy](automatic-model-names-design.md).
 
 The separate macOS app adapts the original Syrtis target. The earlier standalone UI is a transition build. The current product target is [full Syrtis replacement](development-plan.md). Earlier interaction checks and the [first-release ledger](first-release.md) cover narrower milestones. The extended trial is paused, and final observation and release qualification remain open.
+
+## Collector 0.2.5
+
+An automatic source (`pi-auto`, `opencode-auto`, `kimi-auto`, `codex-auto`,
+`claude-auto`) that finds nothing on a host, typically a harness not used there
+yet, no longer fails the whole collection with `source_missing`. It stays in the
+snapshot under its configured ID with `files=0` and status `empty`, so hosts can
+be configured before first use. Pi, OpenCode and Kimi keep their rule that an
+empty location makes `coverage_complete` false; Codex and Claude Code follow
+their manual adapters, where an empty source does not. Explicit extra `paths`
+that match nothing still fail with `source_missing`. Parser, cache rules and
+snapshot schema stay at r28/v1. See the
+[validation record](minimal-validation.md#automatic-sources-before-first-use).
 
 ## Collector 0.2.4 · Parser r28
 

@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 pub const WINDOW_SECONDS: i64 = 600;
 const ADAPTERS: &[(&str, &str)] = &[
     ("codex-jsonl", "codex"),
+    ("codex-auto", "codex"),
     ("claude-jsonl", "claude"),
+    ("claude-auto", "claude"),
     ("workbuddy-jsonl", "workbuddy"),
     ("dsh-jsonl", "dsh"),
     ("agy-sqlite", "agy"),

@@ -229,7 +229,7 @@ fn rule_sources_rescan_each_collection_and_count_every_root_once() {
     let identity =
         lab.run(&["config-id", "--config", config], &[])["configuration_fingerprint"].clone();
 
-    // Nothing installed: a visible failure, never zero usage.
+    // A configured extra root that matches nothing is still a failure.
     let missing = lab.collect();
     assert_eq!(missing["error"], "source_missing", "{missing}");
     assert_eq!(missing["source_id"], "codex");
@@ -392,8 +392,18 @@ fn override_directories_and_policy_scope_follow_the_rule_source() {
         {"id":"codex","adapter":"codex-auto","paths":[]},
         {"id":"claude","adapter":"claude-auto","paths":[]}
     ]));
+    // Nothing installed: each rule source is reported empty, not as a failure
+    // and not dropped from the snapshot.
     let without = lab.collect();
-    assert_eq!(without["error"], "source_missing");
+    assert_eq!(without["complete"], true, "{without}");
+    assert_eq!(without["coverage_complete"], true);
+    assert_eq!(ids(&without), ["codex", "claude"]);
+    assert!(without["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|s| s["status"] == "empty" && s["files"] == 0));
+    assert_eq!(without["totals"]["input"], 0);
     let env: &[(&str, &Path)] = &[
         ("CODEX_HOME", &codex_home),
         ("CLAUDE_CONFIG_DIR", &claude_home),
@@ -420,4 +430,34 @@ fn override_directories_and_policy_scope_follow_the_rule_source() {
         };
         assert_eq!(row["model"], expected, "{row}");
     }
+}
+
+#[test]
+fn unused_rule_source_is_empty_next_to_other_sources_and_keeps_its_policy() {
+    let lab = Lab::new();
+    // Only Claude Code has been used on this host.
+    claude(&lab.home.join(".claude/projects"), "claude-1", 7, 3);
+    let body = json!({"schema_version":1,"host_id":"fixture","sources":[
+        {"id":"codex","adapter":"codex-auto","paths":[]},
+        {"id":"claude","adapter":"claude-auto","paths":[]}
+    ],"model_name_policy":{"mode":"passthrough","sources":{"codex":[]}}});
+    fs::write(&lab.config, body.to_string()).unwrap();
+    let s = lab.collect();
+    assert_eq!(s["complete"], true, "{s}");
+    let sources = s["sources"].as_array().unwrap();
+    assert_eq!(sources.len(), 2);
+    assert_eq!(sources[0]["source_id"], "codex");
+    assert_eq!(sources[0]["status"], "empty");
+    assert!(sources[1]["source_id"]
+        .as_str()
+        .unwrap()
+        .starts_with("claude."));
+    assert_eq!(s["totals"]["input"], 7);
+
+    // Once a Codex root appears it replaces the empty entry.
+    rollout(&lab.home.join(NATIVE), "01", "native", 100, 10);
+    let later = lab.collect();
+    assert_eq!(later["complete"], true, "{later}");
+    assert!(ids(&later).iter().all(|id| id.contains('.')));
+    assert_eq!(later["totals"]["input"], 107);
 }

@@ -179,3 +179,13 @@ output keeps the parent output, reports one `unclassified_usage_records` even
 when replayed, still verifies its mirror, does not reject later valid reasoning
 after a dropped cumulative split, and that legacy counters still fail with
 `invalid_reasoning_subset`.
+
+## Automatic sources before first use
+
+`tests/discover.rs` checks that `pi-auto` and `opencode-auto` with nothing
+installed collect successfully as `empty` sources with an unchanged
+configuration identity and `coverage_complete=false`. `tests/rule_discovery.rs`
+checks that `codex-auto` and `claude-auto` with nothing found are reported
+`empty` without failing, that an unused rule source sits next to a populated one
+and keeps its passthrough policy, that a later root replaces the empty entry,
+and that extra `paths` matching nothing still fail with `source_missing`.

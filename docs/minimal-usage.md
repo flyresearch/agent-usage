@@ -68,7 +68,7 @@ Pi 和 OpenCode 从 r24 起支持自动发现，Kimi 从 r26 起支持。每次 
 - Pi 查找 `~/.pi/agent/sessions`、`~/.pi/free-agent/sessions`、Pi Free 模型散列目录下的 sessions，以及 `PI_CODING_AGENT_DIR` 下的 sessions 和 `PI_CODING_AGENT_SESSION_DIR`。额外的 `--session-dir` 目录可补入 `paths`。
 - OpenCode 查找默认和 `XDG_DATA_HOME` 下的 opencode 目录，读取旧版 `storage/message`、`opencode.db`、`opencode-next.db` 及已知渠道数据库。支持 `OPENCODE_DB` 绝对路径或相对数据目录的文件名。额外路径可填数据库文件或旧消息目录。
 - Kimi 查找 `~/.kimi/sessions`、`~/.kimi-code/sessions`、`KIMI_SHARE_DIR` 和 `KIMI_CODE_HOME` 下的 sessions。只读递归匹配 `wire.jsonl`，包含子代理。优先用同一来源覆盖所有根目录，避免跨来源重复计量。迁移后请保留旧 wire，历史聊天导入可能不含原始用量。
-- 只使用采集进程可见的环境变量。这三类来源只检查固定位置，不遍历 HOME、归档或备份。未发现任何可用路径时返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
+- 只使用采集进程可见的环境变量。这三类来源只检查固定位置，不遍历 HOME、归档或备份。未发现任何可用路径时（例如这台机器还没用过该工具），来源仍以配置的 ID 出现在快照中，`files=0`、状态 `empty`，并使 `coverage_complete=false`：空位置既不能证明有用量，也不能证明真为零。手填在 `paths` 中的路径不存在时仍返回 `source_missing`。自动发现与同一来源中手填的相同路径只读一次，不要再配置指向它们的手动来源。若某个目录必须持续存在，可将其显式加入 `paths`。
 
 ### 按目录规则自动发现 Codex 和 Claude Code
 
@@ -97,7 +97,7 @@ Collector 0.2.2 起支持。不按应用名写死路径：每次 `collect` 按�
 - **只读**：只列出目录项，不打开会话正文或凭据，也不改写配置。候选会话目录或配置的根目录不可读时返回 `source_unreadable`，与会话无关的不可读目录直接跳过。
 - **来源 ID**：每个会话根目录展开为一个来源，ID 为 `<配置 id>.<8 位十六进制>`，后缀是该目录相对 HOME 路径的摘要。原生 Codex 与包装工具的会话因此可以区分，各机同一布局的 ID 相同，快照中不出现路径。运行 `discover` 可在本机查看 ID 与路径的对应关系。
 - **与手动来源共存**：其他来源已配置的相同目录仍归该来源，保留原 ID，不重复计量。只要来源以手动方式写入，就能固定显示名称，规则来源只补充新增目录。手动来源包含（或位于）规则发现的目录时返回 `overlapping_paths`。每条规则最多配置一个规则来源。
-- **缺失与删除**：规则来源一个目录都没找到时返回 `source_missing`，不显示为零。某个目录被删除后，下一次成功快照不再包含该来源，与删除日志文件相同。需要持续存在的目录请写成手动来源。
+- **缺失与删除**：规则来源一个目录都没找到时（例如新机器还没用过该工具），以配置的 ID 显示为 `empty`、`files=0`，不使整次采集失败，与目录存在但没有会话的手动来源相同；可以先在新机器上配置，等工具用过后自动生效。`paths` 中的额外根目录找不到时仍返回 `source_missing`。某个目录被删除后，下一次成功快照不再包含该来源，与删除日志文件相同。需要持续存在的目录请写成手动来源。
 - **迁移**：0.2.1 的 `codex-magpie-auto` 已移除，改用 `codex-auto`。手动配置的 `codex-jsonl` / `claude-jsonl` 可以保留，再加上规则来源。旧版采集器会以 `unsupported_adapter` 拒绝新 adapter，须先升级采集器再修改配置。
 
 ### 模型与来源配置

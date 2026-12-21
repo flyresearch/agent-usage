@@ -186,6 +186,14 @@ fn is_supported_log_file(adapter: &str, path: &Path) -> bool {
     matches!(adapter, "codex-jsonl" | "openclaw-codex-jsonl") && is_jsonl_zst(path)
 }
 
+const AUTO: [&str; 5] = [
+    "pi-auto",
+    "opencode-auto",
+    "kimi-auto",
+    "codex-auto",
+    "claude-auto",
+];
+
 fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(usize, PathBuf)>> {
     config.validate_policy()?;
     if config.schema_version != 1 {
@@ -201,7 +209,11 @@ fn validate(config: &Config, active_source: &mut Option<String>) -> Result<Vec<(
     let mut roots: Vec<(usize, PathBuf)> = Vec::new();
     for (i, s) in config.sources.iter().enumerate() {
         *active_source = label(&s.id).then(|| s.id.clone());
-        if !label(&s.id) || !ids.insert(&s.id) || s.paths.is_empty() {
+        // Only an automatic source may resolve to no paths (nothing found yet).
+        if !label(&s.id)
+            || !ids.insert(&s.id)
+            || s.paths.is_empty() && !AUTO.contains(&s.adapter.as_str())
+        {
             return Err(Error("invalid_source_config"));
         }
         if crate::activity::agent(&s.adapter) == "unknown" {

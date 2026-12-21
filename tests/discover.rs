@@ -1,5 +1,5 @@
 use agent_usage::{collector, discover, Config};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::process::Command;
@@ -176,9 +176,21 @@ fn opt_in_auto_rescans_pi_and_opencode_and_preserves_config_identity() {
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
     let identity = run("config-id")["configuration_fingerprint"].clone();
+    // Not used on this host yet: reported empty, never a real zero.
     let missing = run("collect");
-    assert_eq!(missing["error"], "source_missing");
-    assert_eq!(missing["source_id"], "pi");
+    assert_eq!(missing["complete"], true, "{missing}");
+    assert_eq!(missing["coverage_complete"], false);
+    let status = |s: &Value, id: &str| {
+        s["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["source_id"] == id)
+            .map(|x| (x["status"].clone(), x["files"].clone()))
+    };
+    assert_eq!(status(&missing, "pi"), Some((json!("empty"), json!(0))));
+    assert_eq!(status(&missing, "oc"), Some((json!("empty"), json!(0))));
+    assert_eq!(missing["configuration_fingerprint"], identity);
     let add = |path: &std::path::Path, id: &str| {
         fs::create_dir_all(path).unwrap();
         let row = serde_json::json!({"type":"message","id":id,"timestamp":"2026-12-01T12:00:00Z","message":{"role":"assistant","model":"vendor/model:free","usage":{"input":4,"output":6,"reasoning":2,"totalTokens":10}}});
